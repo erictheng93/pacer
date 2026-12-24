@@ -188,7 +188,7 @@ func (b *Broker) reason(e estimate, m metrics, taskType string, leases int) stri
 		plural = ""
 	}
 	free := fmt.Sprintf("cpu: %.1f of %.1f cores free; ram: %.0f MB free (after reserves and %d active lease%s)",
-		e.cpuFree, float64(m.logicalCores), e.ramFree, leases, plural)
+		e.cpuFree, m.logicalCores, e.ramFree, leases, plural)
 	switch e.factor {
 	case protocol.FactorMetricsUnavailable:
 		return "no recent resource sample; granting is paused"

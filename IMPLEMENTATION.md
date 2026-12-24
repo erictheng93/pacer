@@ -62,6 +62,7 @@ pacer/
 │   └── provider/
 │       ├── provider.go          # MetricsProvider 與 Snapshot
 │       ├── gopsutil.go
+│       ├── cgroup.go            # 容器的 CPU 與記憶體限制
 │       └── fake.go              # 測試用
 ├── docs/agents/
 │   ├── AGENTS.md
@@ -81,8 +82,8 @@ pacer/
 ```go
 type Snapshot struct {
     At             time.Time
-    LogicalCores   int
-    CPUPercent     float64 // 全機 0–100
+    LogicalCores   float64 // 容器配額可能不是整數，例如 1.5
+    CPUPercent     float64 // 佔 LogicalCores 的 0–100
     TotalRAMMB     float64
     AvailRAMMB     float64 // 使用 gopsutil 的 Available，不得使用 Free
     DiskFreeMB     float64 // disk_paths 中最小的剩餘空間
@@ -96,6 +97,12 @@ type MetricsProvider interface {
 1 MB 在本文件中指 1,048,576 bytes。
 
 **容量一律以 `float64` 計算。** gopsutil 回傳的 `uint64` 必須在 provider 內轉換；若以無號整數計算「可用量 − 保留量」，結果為負時會下溢成極大的額度。
+
+**容器資源限制（cgroup v2）**：在 Linux 上，provider 讀取自身 cgroup 及其可見上層的限制，並取最嚴格者：
+- 核心數為宿主機核心數與各層 `cpu.max` 配額的最小值。
+- 可用核心數為宿主機閒置核心數與各層「配額 − `cpu.stat` 實際用量」的最小值，再換算成 `CPUPercent`；EMA 與硬煞車不需另外處理。
+- 總 RAM 取各層 `memory.max` 的最小值；可用 RAM 取各層 `memory.max − (memory.current − inactive_file)` 的最小值。
+- 檔案不存在或值為 `max` 代表沒有該限制；限制存在但無法讀取時視為採樣失敗，不得改用宿主機數值。
 
 **所有平台都不使用 load average。** gopsutil 在 Windows 的前幾個取樣週期可能回傳 0，效能計數器建立失敗時甚至會回傳 0 且沒有錯誤，會被誤認為系統閒置。
 
@@ -225,7 +232,7 @@ RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用
 
 - 任務若在 ramp 結束後才開始大量使用資源，實測上限可能暫時高估；帳本上限仍然有效。
 - 任務的實際用量超過 Profile 時，要等實測值上升後才會反映。
-- 在有資源限制的 Linux 容器中，指標可能反映宿主機。MVP 只由 `doctor` 偵測並警告；支援 cgroup v2 的 `cpu.max` 與 `memory.max` 列為 P1。
+- 容器只支援 cgroup v2 的 `cpu.max` 與 `memory.max`；不讀取 cpuset 與 `memory.high`。使用 cgroup v1 的容器仍會看到宿主機的指標，由 `doctor` 警告。
 
 ## 5. 租約
 

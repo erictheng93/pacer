@@ -341,3 +341,19 @@ func TestInContainer(t *testing.T) {
 		t.Error(".dockerenv")
 	}
 }
+
+func TestCheckContainer(t *testing.T) {
+	root := t.TempDir()
+	want := func(status string) {
+		t.Helper()
+		if c := checkContainer(root); c.Status != status {
+			t.Errorf("got %+v, want %s", c, status)
+		}
+	}
+	want("ok")
+	os.WriteFile(filepath.Join(root, ".dockerenv"), nil, 0o600)
+	want("warn")
+	os.MkdirAll(filepath.Join(root, "sys", "fs", "cgroup"), 0o700)
+	os.WriteFile(filepath.Join(root, "sys", "fs", "cgroup", "cgroup.controllers"), nil, 0o600)
+	want("ok")
+}

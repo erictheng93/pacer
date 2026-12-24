@@ -57,7 +57,7 @@ P0 為 MVP 必要項目，P1 為 MVP 之後的項目。
 | F8 | P0 | Agent 規則範本 | 提供 `AGENTS.md`、`SKILL.md` 與 Claude Code、Codex、Antigravity 的設定範例 |
 | F9 | P1 | 本機 Streamable HTTP | 由 Daemon 提供 MCP HTTP 端點 |
 | F10 | P1 | 其他採集來源 | 評估 GPU 指標與 Netdata；有實際需求時再設計介面 |
-| F11 | P1 | 容器資源限制 | 讀取 cgroup v2 的 CPU 與記憶體限制；MVP 只由 `doctor` 警告 |
+| F11 | P1 | 容器資源限制 | 依 cgroup v2 的 CPU 與記憶體限制計算額度；cgroup v1 只由 `doctor` 警告 |
 
 ### 為什麼需要受管執行
 

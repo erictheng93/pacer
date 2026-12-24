@@ -417,7 +417,7 @@ func (a *app) status(args []string) int {
 			brake = "ON"
 		}
 		a.printf("daemon:  %s, up %d s\n", s.Version, s.UptimeSeconds)
-		a.printf("cpu:     %.1f%% now, %.1f%% average, %d cores, brake %s\n", s.CPUCurrentPct, s.CPUEMAPct, s.LogicalCores, brake)
+		a.printf("cpu:     %.1f%% now, %.1f%% average, %.4g cores, brake %s\n", s.CPUCurrentPct, s.CPUEMAPct, s.LogicalCores, brake)
 		a.printf("ram:     %.0f MB free now, %.0f MB average, %.0f MB total, %.0f MB reserved\n",
 			s.AvailRAMCurrentMB, s.AvailRAMEMAMB, s.TotalRAMMB, s.EffectiveReserveRAMMB)
 		a.printf("disk:    %.0f MB free\n", s.DiskFreeMB)

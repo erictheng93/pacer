@@ -130,7 +130,7 @@ type LeaseList struct {
 type Status struct {
 	Version               string  `json:"version"`
 	UptimeSeconds         int     `json:"uptime_seconds"`
-	LogicalCores          int     `json:"logical_cores"`
+	LogicalCores          float64 `json:"logical_cores"`
 	CPUCurrentPct         float64 `json:"cpu_current_pct"`
 	CPUEMAPct             float64 `json:"cpu_ema_pct"`
 	TotalRAMMB            float64 `json:"total_ram_mb"`

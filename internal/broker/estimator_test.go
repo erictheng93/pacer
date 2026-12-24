@@ -16,7 +16,7 @@ func held(taskType string, n int, age time.Duration) []*lease {
 }
 
 func healthy(cores int, totalRAM, cpu, avail float64) metrics {
-	return metrics{valid: true, logicalCores: cores, totalRAMMB: totalRAM, cpuEMA: cpu, availRAMMB: avail, diskFreeMB: 1e6}
+	return metrics{valid: true, logicalCores: float64(cores), totalRAMMB: totalRAM, cpuEMA: cpu, availRAMMB: avail, diskFreeMB: 1e6}
 }
 
 // IMPLEMENTATION.md section 4.6.
