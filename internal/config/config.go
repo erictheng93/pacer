@@ -121,7 +121,29 @@ func parse(b []byte, base Config) (Config, error) {
 	if err := strictDecode(b, &base); err != nil {
 		return Config{}, err
 	}
+	if err := rejectNull(b); err != nil {
+		return Config{}, err
+	}
 	return base, base.validate()
+}
+
+// rejectNull reports nulls in valid JSON, which encoding/json would silently
+// treat as "keep the default".
+func rejectNull(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	field := "the file"
+	for {
+		t, err := d.Token()
+		if err != nil {
+			return nil // io.EOF: strictDecode has already checked the syntax
+		}
+		if t == nil {
+			return fmt.Errorf("%s must not be null", field)
+		}
+		if s, ok := t.(string); ok {
+			field = s
+		}
+	}
 }
 
 func strictDecode(b []byte, v any) error {

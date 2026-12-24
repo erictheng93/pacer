@@ -99,6 +99,11 @@ func TestLoadRejectsBadFiles(t *testing.T) {
 		"max over a day":   {`{"max_lease_ttl_seconds":86401}`, "max_lease_ttl_seconds"},
 		"zero ema":         {`{"ema_window_seconds":0}`, "ema_window_seconds"},
 		"zero ramp":        {`{"lease_ramp_seconds":0}`, "lease_ramp_seconds"},
+		"null file":        {`null`, "null"},
+		"null field":       {`{"lease_ramp_seconds":null}`, "lease_ramp_seconds"},
+		"null section":     {`{"reserve":null}`, "reserve"},
+		"null profile":     {`{"profiles":{"cpu_heavy":null}}`, "cpu_heavy"},
+		"null in list":     {`{"disk_paths":[null]}`, "disk_paths"},
 		"negative idle":    {`{"idle_shutdown_seconds":-1}`, "idle_shutdown_seconds"},
 	} {
 		t.Run(name, func(t *testing.T) {
