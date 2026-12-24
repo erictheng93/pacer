@@ -79,7 +79,7 @@ func Default() Config {
 		Reserve:                Reserve{CPUPct: 20, RAMMB: 1024, DiskFreeMB: 4096},
 		BurstGuard:             BurstGuard{CPUStopPct: 95, CPUStopTicks: 5, CPUResumePct: 85, CPUResumeTicks: 3},
 		Profiles: Profiles{
-			"cpu_heavy":   {CPUCores: 1, RAMMB: 768, Description: "編譯、打包、密集運算或大型靜態分析"},
+			"cpu_heavy":   {CPUCores: 1, RAMMB: 512, Description: "編譯、打包、密集運算或大型靜態分析"},
 			"mem_heavy":   {CPUCores: 1, RAMMB: 3072, MaxConcurrency: 4, Description: "大型瀏覽器自動化、JVM/Node 記憶體密集測試"},
 			"io_heavy":    {CPUCores: 0.5, RAMMB: 512, MaxConcurrency: 6, Description: "套件安裝、檔案掃描、大量 Git/磁碟讀寫"},
 			"agent_spawn": {CPUCores: 0.5, RAMMB: 1024, MaxConcurrency: 6, Description: "開啟獨立的 AI 子代理（Sub-agent）"},
