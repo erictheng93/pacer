@@ -155,4 +155,4 @@ pacer stop          # 停止 Daemon；有租約時需加 --force
 
 ## 授權
 
-預定採用 MIT License，待確認後加入 `LICENSE`。
+[MIT License](./LICENSE)
