@@ -31,12 +31,12 @@ func TestEstimateSpecCases(t *testing.T) {
 		factor   protocol.LimitingFactor
 	}{
 		{"A settled", healthy(10, 16384, 30, 9216), held("agent_spawn", 1, time.Minute), "cpu_heavy", 5, 8192, 5, 3, "cpu"},
-		{"B just granted", healthy(10, 16384, 10, 12000), held("cpu_heavy", 2, 3*time.Second), "cpu_heavy", 5.4, 9747.2, 5, 3, "cpu"},
+		{"B just granted", healthy(10, 16384, 10, 12000), held("cpu_heavy", 2, 3*time.Second), "cpu_heavy", 5.4, 10156.8, 5, 3, "cpu"},
 		{"C low RAM", healthy(8, 16384, 20, 4000), nil, "mem_heavy", 4.8, 2976, 0, 0, "ram"},
-		{"D idle lease", healthy(10, 16384, 0, 14000), held("cpu_heavy", 8, time.Minute), "cpu_heavy", 0, 9216, 0, 0, "cpu"},
+		{"D idle lease", healthy(10, 16384, 0, 14000), held("cpu_heavy", 8, time.Minute), "cpu_heavy", 0, 11264, 0, 0, "cpu"},
 		{"E RAM below reserve", healthy(8, 16384, 20, 900), nil, "cpu_heavy", 4.8, 0, 0, 0, "ram"},
 		{"F type cap reached", healthy(64, 131072, 25, 100000), held("io_heavy", 6, time.Minute), "io_heavy", 35.2, 98976, 0, 0, "profile_cap"},
-		{"G 4 GB machine", healthy(4, 4096, 20, 2048), nil, "cpu_heavy", 2.4, 1228.8, 1, 1, "ram"},
+		{"G 4 GB machine", healthy(4, 4096, 20, 2048), nil, "cpu_heavy", 2.4, 1228.8, 2, 1, "ram"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := estimateSlots(config.Default(), tc.m, tc.leases, tc.task, t0)

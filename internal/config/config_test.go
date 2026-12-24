@@ -25,7 +25,7 @@ func TestLoadMissingFileUsesDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("got %+v", c)
 	}
-	if c.MaxLeaseTTLSeconds != 3600 || c.Reserve.RAMMB != 1024 || c.Profiles["cpu_heavy"].RAMMB != 768 {
+	if c.MaxLeaseTTLSeconds != 3600 || c.Reserve.RAMMB != 1024 || c.Profiles["cpu_heavy"].RAMMB != 512 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
