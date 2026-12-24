@@ -78,10 +78,10 @@ pacer/
 ```go
 type Snapshot struct {
     At             time.Time
-    LogicalCPUs    int
+    LogicalCores   int
     CPUPercent     float64 // 全機 0–100
-    MemTotalMB     float64
-    MemAvailableMB float64
+    TotalRAMMB     float64
+    AvailRAMMB     float64 // 使用 gopsutil 的 Available，不得使用 Free
     DiskFreeMB     float64 // disk_paths 中最小的剩餘空間
 }
 
@@ -92,37 +92,43 @@ type MetricsProvider interface {
 
 1 MB 在本文件中指 1,048,576 bytes。
 
+**容量一律以 `float64` 計算。** gopsutil 回傳的 `uint64` 必須在 provider 內轉換；若以無號整數計算「可用量 − 保留量」，結果為負時會下溢成極大的額度。
+
 **所有平台都不使用 load average。** gopsutil 在 Windows 的前幾個取樣週期可能回傳 0，效能計數器建立失敗時甚至會回傳 0 且沒有錯誤，會被誤認為系統閒置。
 
 ### 3.2 EMA
 
-- 正常採樣間隔為 1 秒，`α = 2 / (10 + 1) ≈ 0.1818`。
+- 採樣間隔固定為 1 秒，`α = 2 / (ema_window_seconds + 1)`；預設視窗 10 秒，`α ≈ 0.1818`。
 - `ema = α × current + (1 − α) × previous`，套用於 CPU 使用率與可用記憶體。
 - 額度計算使用的可用記憶體為 `min(EMA, 瞬間值)`。
 
 **暖機**：Daemon 先以 200 ms 間隔取得 5 個有效樣本，以算術平均作為 EMA 初值，完成後才對外服務。第一次 CPU 讀值若只是建立差分基準，須捨棄。
 
 **採樣中斷**：
+- 採樣不得在 broker 的互斥鎖內執行，只有更新快照時才取得鎖。
 - 單次失敗時保留上一份快照並記錄錯誤。
-- 最後一次成功採樣超過 5 秒時，停止核發，`limiting_factor` 為 `metrics_unavailable`。
-- 兩次成功採樣相隔超過 5 秒（例如系統休眠）時，重新暖機；完成前同樣停止核發。
+- 最後一次成功採樣超過 10 秒時，停止核發，`limiting_factor` 為 `metrics_unavailable`。
+- 兩次成功採樣相隔超過 10 秒（例如系統休眠）時，重新暖機；完成前同樣停止核發。
 
 ### 3.3 CPU 硬煞車
 
 - 瞬間 CPU **連續 5 次 ≥ 95%** 時啟動。
 - 瞬間 CPU **連續 3 次 < 85%** 時解除。
+- 上述門檻與次數可在設定檔的 `burst_guard` 調整。
 - 啟動期間所有任務類型的 `max_safe_concurrency` 為 0；既有租約仍可續租與釋放。
 
 ## 4. 額度計算
 
 ### 4.1 預設 Task Profile
 
-| 類型 | CPU／名額 | 記憶體／名額 | 名額上限 | 用途 |
+| 類型 | CPU／名額 | RAM／名額 | 合計名額上限 | 用途 |
 |---|---:|---:|---:|---|
-| `cpu_heavy` | 1.0 核 | 768 MB | 無 | 編譯、單元測試 |
-| `mem_heavy` | 0.5 核 | 3072 MB | 無 | 大型建置、瀏覽器測試 |
-| `io_heavy` | 0.25 核 | 256 MB | 4 | 大量檔案讀寫、套件安裝 |
-| `agent_spawn` | 0.5 核 | 768 MB | 8 | 啟動子代理本身 |
+| `cpu_heavy` | 1.0 核 | 768 MB | 無 | 編譯、打包、密集運算 |
+| `mem_heavy` | 1.0 核 | 3072 MB | 4 | 瀏覽器自動化、JVM／Node 記憶體密集測試 |
+| `io_heavy` | 0.5 核 | 512 MB | 6 | 套件安裝、檔案掃描、大量 Git／磁碟讀寫 |
+| `agent_spawn` | 0.5 核 | 1024 MB | 6 | 啟動子代理本身 |
+
+`max_concurrency` 是該類型**所有有效租約的合計上限**，不是單次申請的上限；`0` 代表無上限。
 
 > 這些是**尚未校準的起始值**。MVP 發布前須以真實專案量測，使用者也可在設定檔覆寫。
 
@@ -130,9 +136,11 @@ type MetricsProvider interface {
 
 ### 4.2 系統保留量
 
-- CPU：`cpu_reserve = max(1 核, 邏輯核心數 × 15%)`
-- 記憶體：`mem_reserve = max(2048 MB, 總記憶體 × 10%)`
-- 磁碟：任一監控路徑的剩餘空間低於 2048 MB 時，停止核發 `io_heavy`
+- CPU：`cpu_reserve = 邏輯核心數 × reserve.cpu_pct / 100`，預設 20%。
+- RAM：`ram_reserve = min(reserve.ram_mb, 總 RAM × 20%)`，預設 2048 MB。`min()` 避免小記憶體機器保留過多，也不會在門檻附近跳變。
+- 磁碟：任一監控路徑的剩餘空間低於 `reserve.disk_free_mb`（預設 4096 MB）時，停止核發**所有**任務類型。
+
+設定的 RAM 保留量因上限而降低時，`doctor` 必須顯示實際生效值。
 
 ### 4.3 公式
 
@@ -140,35 +148,37 @@ type MetricsProvider interface {
 
 ```text
 cost_i    = 名額數 × 該類型的單位成本
-ramp_i    = clamp(租約年齡秒數 / 15, 0, 1)
+ramp_i    = clamp(租約年齡秒數 / lease_ramp_seconds, 0, 1)   # 預設 15 秒
 pending_i = cost_i × (1 − ramp_i)
 ```
 
 租約年齡從**首次核發**起算，續租不重置。
 
-CPU 與記憶體各自計算兩個上限，再取較小值：
+CPU 與 RAM 各自計算兩個上限，再取較小值：
 
 ```text
-cpu_ledger   = cpu_total − cpu_reserve − Σ cpu_cost
-cpu_measured = cpu_total − cpu_reserve − cpu_total × cpu_ema% − Σ cpu_pending
+cpu_ledger   = logical_cores − cpu_reserve − Σ cpu_cost
+cpu_measured = logical_cores − cpu_reserve − logical_cores × cpu_ema% − Σ cpu_pending
 cpu_free     = max(0, min(cpu_ledger, cpu_measured))
 
-mem_ledger   = mem_total − mem_reserve − Σ mem_cost
-mem_measured = min(mem_available_ema, mem_available_now) − mem_reserve − Σ mem_pending
-mem_free     = max(0, min(mem_ledger, mem_measured))
+ram_ledger   = total_ram − ram_reserve − Σ ram_cost
+ram_measured = min(avail_ram_ema, avail_ram_now) − ram_reserve − Σ ram_pending
+ram_free     = max(0, min(ram_ledger, ram_measured))
 ```
 
-- **帳本上限**保證所有租約的估算總成本不超過機器容量。
-- **實測上限**反映其他程式的用量。新任務的用量需要時間才會出現在指標中，因此 15 秒內逐步取消預扣，避免重複扣除。
+- **帳本上限**保證所有租約的估算總成本不超過機器容量，即使租約長時間閒置也不會重複核發。
+- **實測上限**反映其他程式的用量。新任務的用量需要時間才會出現在指標中，因此在 ramp 期間逐步取消預扣，避免重複扣除。
+
+兩者缺一不可：只有實測上限時，閒置租約的額度會在 ramp 結束後被重複核發。
 
 名額計算：
 
 ```text
-cpu_slots = floor(cpu_free / profile.cpu + 1e-9)
-mem_slots = floor(mem_free / profile.mem + 1e-9)
-cap_slots = max(0, profile.max_slots − 該類型已核發名額)   # 無上限時略過
+cpu_slots = floor(cpu_free / profile.cpu_cores + 1e-9)
+ram_slots = floor(ram_free / profile.ram_mb + 1e-9)
+cap_slots = max(0, profile.max_concurrency − 該類型已核發名額)   # 無上限時略過
 
-max_safe    = min(cpu_slots, mem_slots, cap_slots)
+max_safe    = min(cpu_slots, ram_slots, cap_slots)
               # 硬煞車、磁碟不足或指標失效時為 0
 recommended = 0                                 若 max_safe = 0
               max(1, floor(max_safe × 0.75))    其他情況
@@ -183,41 +193,36 @@ throttle    = (max_safe == 0)
 2. `cpu_brake`
 3. `capacity`：沒有任何租約與其他負載時，帳本上限仍不足 1 個名額
 4. `disk`
-5. `memory`
+5. `ram`
 6. `cpu`
 7. `profile_cap`
 
 ### 4.5 重試時間
 
-- `throttle` 為 `false`，或限制因素為 `capacity` 時，`retry_after_ms = 0`。
-- 其他情況為 `clamp(最早到期租約的剩餘毫秒數, 1000, 5000)`；沒有租約時為 5000。
+- 可以核發，或限制因素為 `capacity` 時，`retry_after_ms = 0`。
+- 其他情況固定為 `5000`。
 
-申請因 `max_safe < min_count` 而未核發時也套用此規則：即使查詢額度不為 0，仍回傳 `throttle: true` 與非零的重試時間。
+申請因 `allow_partial: false` 且額度不足而未核發時，即使查詢額度不為 0，仍回傳 `throttle: true` 與 `retry_after_ms: 5000`。
 
 ### 4.6 計算範例（必須成為測試案例）
 
-| 輸入 | 案例 A：任務已穩定 | 案例 B：剛核發 | 案例 C：記憶體不足 | 案例 D：租約閒置 |
-|---|---:|---:|---:|---:|
-| 邏輯核心 | 12 | 12 | 8 | 8 |
-| 總記憶體 MB | 32768 | 32768 | 16384 | 16384 |
-| CPU EMA | 30% | 10% | 20% | 5% |
-| 可用記憶體 MB | 10240 | 20000 | 5000 | 12000 |
-| 現有租約 | `cpu_heavy` × 2 | `cpu_heavy` × 2 | 無 | `cpu_heavy` × 6 |
-| 租約年齡 | 60 秒 | 3 秒 | — | 60 秒 |
-| 查詢類型 | `cpu_heavy` | `cpu_heavy` | `mem_heavy` | `cpu_heavy` |
-| **CPU 可用（核）** | 6.6 | 7.4 | 5.2 | 0.8 |
-| **記憶體可用 MB** | 6963.2 | 15494.4 | 2952 | 9728 |
-| **`max_safe`** | 6 | 7 | 0 | 0 |
-| **`recommended`** | 4 | 5 | 0 | 0 |
-| **`limiting_factor`** | `cpu` | `cpu` | `memory` | `cpu` |
+| 案例 | 核心 | 總 RAM | CPU EMA | 可用 RAM | 現有租約 | 年齡 | 查詢類型 | CPU 可用 | RAM 可用 | `max_safe` | `recommended` | `limiting_factor` |
+|---|---:|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---|
+| A 任務已穩定 | 10 | 16384 | 30% | 9216 | `agent_spawn` × 1 | 60 | `cpu_heavy` | 5.0 | 7168.0 | 5 | 3 | `cpu` |
+| B 剛核發 | 10 | 16384 | 10% | 12000 | `cpu_heavy` × 2 | 3 | `cpu_heavy` | 5.4 | 8723.2 | 5 | 3 | `cpu` |
+| C RAM 不足 | 8 | 16384 | 20% | 5000 | 無 | 0 | `mem_heavy` | 4.8 | 2952.0 | 0 | 0 | `ram` |
+| D 租約閒置 | 10 | 16384 | 0% | 14000 | `cpu_heavy` × 8 | 60 | `cpu_heavy` | 0.0 | 8192.0 | 0 | 0 | `cpu` |
+| E 可用 RAM 低於保留量 | 8 | 16384 | 20% | 1500 | 無 | 0 | `cpu_heavy` | 4.8 | 0.0 | 0 | 0 | `ram` |
+| F 類型已達上限 | 64 | 131072 | 25% | 100000 | `io_heavy` × 6 | 60 | `io_heavy` | 35.2 | 97952.0 | 0 | 0 | `profile_cap` |
+| G 8 GB 筆電 | 8 | 8192 | 20% | 3072 | 無 | 0 | `cpu_heavy` | 4.8 | 1433.6 | 1 | 1 | `ram` |
 
-各案例的磁碟空間充足、硬煞車未啟動，瞬間可用記憶體等於 EMA。
+RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用預設設定，磁碟空間充足、硬煞車未啟動，瞬間可用 RAM 等於 EMA。
 
 ### 4.7 已知限制
 
-- 任務若在核發 15 秒後才開始大量使用資源，實測上限可能暫時高估；帳本上限仍然有效。
+- 任務若在 ramp 結束後才開始大量使用資源，實測上限可能暫時高估；帳本上限仍然有效。
 - 任務的實際用量超過 Profile 時，要等實測值上升後才會反映。
-- 在有資源限制的 Linux 容器中，指標可能反映宿主機。MVP 不支援此情境。
+- 在有資源限制的 Linux 容器中，指標可能反映宿主機。MVP 只由 `doctor` 偵測並警告；支援 cgroup v2 的 `cpu.max` 與 `memory.max` 列為 P1。
 
 ## 5. 租約
 
@@ -225,20 +230,21 @@ throttle    = (max_safe == 0)
 
 租約只有一個有效狀態：`active`。釋放或到期後即從租約表移除。
 
-申請時必須在**同一把互斥鎖內**完成：清除到期租約 → 檢查 `request_id` → 計算額度 → 寫入租約。不得先查額度、解鎖後再寫入。
+申請時必須在**同一把互斥鎖內**完成：清除到期租約 → 檢查 `idempotency_key` → 計算額度 → 寫入租約。不得先查額度、解鎖後再寫入。
 
-到期租約在每次租約或額度操作時清除，另由每秒一次的背景工作清除。
+到期租約在每次租約或額度操作（包含續租）前清除，另由每秒一次的背景工作清除。
 
 ### 5.2 規則
 
-- `granted_count = min(requested_count, max_safe)`；結果小於 `min_count` 時不核發。
-- `min_count` 預設為 1，必須介於 1 與 `requested_count` 之間。
-- `min_count` 超過該類型在空機狀態下的帳本上限或名額上限時，回傳 `profile_exceeds_capacity`，因為重試不會成功。
-- 續租將到期時間設為 `現在 + 原 TTL`，不改變名額。續租不受硬煞車影響。
+- `allow_partial` 預設為 `true`：核發 `min(requested_count, max_safe)`。
+- `allow_partial` 為 `false` 時，`max_safe` 小於 `requested_count` 就不核發。
+- 最低需求（允許部分核發時為 1，否則為 `requested_count`）超過空機狀態下的帳本上限或該類型的 `max_concurrency` 時，回傳 `profile_exceeds_capacity`，因為重試不會成功。
+- TTL 必須介於 10 秒與 `max_lease_ttl_seconds`。此上限限制**單次** TTL，不限制累計壽命；租約可無限次續租。
+- 續租將到期時間設為 `現在 + TTL`。未指定 TTL 時沿用該租約目前的 TTL；指定時取代它。續租不改變名額，也不受硬煞車影響。
 - 到期或不存在的租約不能續租，回傳 `lease_not_found`。
 - 釋放具冪等性：租約不存在時仍成功，並回傳 `released: false`。
-- `request_id` 為選填的冪等鍵。對應的租約仍有效時，相同參數回傳原租約，不同參數回傳 `request_id_conflict`。未核發的申請不記錄。
-- Client 因連線中斷而重試申請時，必須沿用同一個 `request_id`。
+- `idempotency_key` 為選填。對應的租約仍有效時，相同參數回傳原租約，不同參數回傳 `idempotency_key_conflict`。未核發的申請不記錄。
+- pacer 內部的 client 自動重試申請時，必須帶有 `idempotency_key`；呼叫端未提供時由 client 產生。
 - `lease_id` 為 `crypto/rand` 產生的 16 bytes，以十六進位表示。
 
 ### 5.3 Daemon 重啟
@@ -249,23 +255,23 @@ throttle    = (max_safe == 0)
 
 ### 6.1 狀態目錄
 
-預設為 `os.UserConfigDir()/pacer`，可用環境變數 `PACER_HOME` 覆寫。
+預設為 `os.UserHomeDir()/.pacer`，三個平台一致。環境變數 `PACER_HOME` 可取代**整個目錄**；不同目錄各有獨立的 Daemon 且互不協調，因此只應用於測試隔離。
 
 | 檔案 | 用途 |
 |---|---|
 | `config.json` | 使用者設定，選填 |
 | `daemon.json` | `pid`、`port`、`token`、`version`、`api_version` |
 | `daemon.lock` | Daemon 存活期間持有的作業系統檔案鎖 |
-| `daemon.log` | 生命週期與錯誤日誌，每次啟動時清空；不得記錄 Token |
+| `pacer.log` | 生命週期與錯誤日誌，每次啟動時清空；不得記錄 Token |
 
-Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只影響唯讀屬性，因此 Windows 依賴使用者設定目錄繼承的 ACL；`PACER_HOME` 位於使用者設定檔目錄外時，`doctor` 必須提出警告。
+Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只影響唯讀屬性，因此 Windows 依賴使用者家目錄繼承的 ACL；`PACER_HOME` 位於使用者家目錄外時，`doctor` 必須提出警告。
 
 ### 6.2 啟動流程
 
-1. Client 讀取 `daemon.json`，以 500 ms 逾時呼叫 `GET /v1/health`。
+1. Client 讀取 `daemon.json`，以 500 ms 逾時呼叫 `GET /v1/health`，並檢查回應的 `service` 與 `api_version`；只收到 HTTP 200 不足以認定對方是 pacer。
 2. 失敗時先驗證設定檔；無效則顯示欄位錯誤並以 Exit Code 2 結束。
 3. 設定有效時啟動 `pacer daemon`，每 50 ms 重試，最多等待 5 秒。
-4. Daemon 取得檔案鎖；取得失敗代表已有其他 Daemon，直接正常結束。
+4. Daemon 取得檔案鎖；取得失敗代表已有其他 Daemon，直接正常結束，且不得修改 `daemon.json`。Unix 使用 `Flock`，Windows 使用 `LockFileEx`。
 5. Daemon 監聽 `127.0.0.1:0`、產生新的 32 bytes Token、完成暖機，再以「暫存檔加 rename」寫入 `daemon.json`。
 6. Client 收到 401 時重新讀取一次 `daemon.json`，再重試一次。
 
@@ -273,6 +279,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 ### 6.3 背景行程
 
+`pacer daemon` 本身一律在前景執行，由啟動它的 client 負責脫離終端機。
 - 工作目錄設為狀態目錄，避免占用專案資料夾。
 - Unix 使用 `Setsid`。
 - Windows 使用 `DETACHED_PROCESS`、`CREATE_NEW_PROCESS_GROUP` 與 `CREATE_BREAKAWAY_FROM_JOB`；若 Job Object 禁止脫離，去除最後一個旗標後重試。後者可能隨父行程一起結束，下次呼叫時會重新啟動。
@@ -280,7 +287,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 ### 6.4 結束與版本
 
-- 沒有有效租約，且連續 30 分鐘沒有請求時自動結束。
+- 沒有有效租約，且超過 `idle_shutdown_seconds`（預設 1800）沒有請求時自動結束；設為 `0` 則常駐。
 - `pacer stop` 遇到有效租約時拒絕，除非指定 `--force`。
 - `api_version` 為整數，不相容變更時加一。`/v1/health` 與 `/v1/shutdown` 必須跨版本相容。
 - Client 較新且沒有有效租約時，停止舊 Daemon 並重新啟動；仍有租約，或 Client 較舊時，回傳 Exit Code 4 並說明版本差異。
@@ -291,7 +298,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 | 方法與路徑 | 用途 |
 |---|---|
-| `GET /v1/health` | 版本與 PID |
+| `GET /v1/health` | `service`（固定為 `pacer`）、`version`、`api_version`、`pid`、`uptime_seconds` |
 | `GET /v1/status` | 指標、硬煞車狀態與租約摘要 |
 | `GET /v1/budget?task_type=cpu_heavy` | 查詢額度 |
 | `GET /v1/leases` | 列出租約 |
@@ -307,13 +314,13 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 ```json
 {
   "task_type": "cpu_heavy",
-  "recommended_concurrency": 4,
-  "max_safe_concurrency": 6,
+  "recommended_concurrency": 3,
+  "max_safe_concurrency": 5,
   "throttle": false,
   "limiting_factor": "cpu",
   "retry_after_ms": 0,
   "active_leases_count": 1,
-  "reason": "cpu: 6.6 of 12.0 cores free; memory: 6963 MB free (after reserves and 1 active lease)"
+  "reason": "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"
 }
 ```
 
@@ -325,10 +332,10 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 {
   "task_type": "cpu_heavy",
   "requested_count": 4,
-  "min_count": 1,
   "owner": "my-agent",
   "ttl_seconds": 60,
-  "request_id": "optional-unique-key"
+  "allow_partial": true,
+  "idempotency_key": "optional-unique-key"
 }
 ```
 
@@ -336,10 +343,10 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 |---|---|---|
 | `task_type` | 是 | 內建或設定檔中的類型 |
 | `requested_count` | 是 | 1–256 |
-| `min_count` | 否 | 預設 1 |
 | `owner` | 是 | 1–128 字元 |
-| `ttl_seconds` | 否 | 10–3600，預設取自設定檔 |
-| `request_id` | 否 | 1–128 字元 |
+| `ttl_seconds` | 否 | 10 至 `max_lease_ttl_seconds`，預設取自設定檔 |
+| `allow_partial` | 否 | 預設 `true` |
+| `idempotency_key` | 否 | 1–128 字元 |
 
 核發成功：
 
@@ -350,6 +357,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
   "owner": "my-agent",
   "requested_count": 4,
   "granted_count": 4,
+  "partial": false,
   "ttl_seconds": 60,
   "expires_at": "2026-01-01T12:01:00Z",
   "throttle": false,
@@ -359,11 +367,20 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 }
 ```
 
-額度不足是正常結果，回傳 HTTP 200，並設定 `lease_id: null`、`expires_at: null`、`granted_count: 0`、`throttle: true`。
+額度不足是正常結果，回傳 HTTP 200，並設定 `lease_id: null`、`expires_at: null`、`granted_count: 0`、`partial: false`、`throttle: true`。只核發部分名額時，`partial` 為 `true`。
 
-續租回傳 `{"lease_id", "granted_count", "expires_at"}`；釋放回傳 `{"lease_id", "released"}`。
+### 7.3 其他回應
 
-### 7.3 錯誤
+續租的請求本文為選填的 `{"ttl_seconds": 120}`。
+
+| 操作 | 回應欄位 |
+|---|---|
+| 續租 | `lease_id`、`granted_count`、`ttl_seconds`、`expires_at` |
+| 釋放 | `lease_id`、`released` |
+| 列出租約 | `{"leases": [...]}`；每筆含 `lease_id`、`owner`、`task_type`、`granted_count`、`age_seconds`、`remaining_ttl_seconds` |
+| 狀態 | `version`、`uptime_seconds`、`logical_cores`、`cpu_current_pct`、`cpu_ema_pct`、`total_ram_mb`、`avail_ram_current_mb`、`avail_ram_ema_mb`、`effective_reserve_ram_mb`、`disk_free_mb`、`sample_age_ms`、`cpu_brake_active`、`active_leases_count` |
+
+### 7.4 錯誤
 
 ```json
 {"error": {"code": "invalid_argument", "message": "requested_count must be between 1 and 256"}}
@@ -375,7 +392,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 | 401 | `unauthorized` |
 | 403 | `forbidden` |
 | 404 | `lease_not_found` |
-| 409 | `request_id_conflict`、`active_leases` |
+| 409 | `idempotency_key_conflict`、`active_leases` |
 | 422 | `profile_exceeds_capacity` |
 | 500 | `internal` |
 
@@ -387,11 +404,13 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 |---|---|
 | `get_concurrency_budget` | `task_type` |
 | `acquire_lease` | 第 7.2 節的欄位 |
-| `renew_lease` | `lease_id` |
+| `renew_lease` | `lease_id`、選填的 `ttl_seconds` |
 | `release_lease` | `lease_id` |
 
-- 額度不足不是 Tool 錯誤；第 7.3 節的錯誤與 Daemon 無法連線才設定 `isError: true`。
+- 額度不足不是 Tool 錯誤；第 7.4 節的錯誤與 Daemon 無法連線才設定 `isError: true`。
 - stdout 只能輸出 MCP 訊息，日誌一律寫入 stderr。
+- `task_type` 在兩個 Tool 中都是必填。`pacer mcp` 啟動時讀取設定檔，將可用類型列為 enum，並把各類型的 `description` 寫入欄位說明。
+- 不提供原始指標與租約列表 Tool：前者會讓 LLM 再次自行判斷並發數，後者會暴露其他 Agent 的 `lease_id`。兩者由 `pacer status` 與 `pacer lease list` 提供。
 - `acquire_lease` 的說明必須提醒：可用 shell 執行的命令優先使用 `pacer run`；無法定期續租時，須設定足夠的 `ttl_seconds`。
 
 ## 9. CLI
@@ -399,11 +418,11 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 ```text
 pacer budget --task <type> [--json]
 pacer lease acquire --task <type> --count <n> --owner <name>
-                    [--min <n>] [--ttl <seconds>] [--request-id <id>] [--json]
-pacer lease renew   --id <id> [--json]
+                    [--ttl <seconds>] [--strict] [--idempotency-key <key>] [--json]
+pacer lease renew   --id <id> [--ttl <seconds>] [--json]
 pacer lease release --id <id> [--json]
 pacer lease list    [--json]
-pacer run --task <type> [--count <n>] [--min <n>] [--owner <name>]
+pacer run --task <type> [--count <n>] [--allow-partial] [--owner <name>]
           [--wait <duration>] -- <command> [args...]
 pacer status  [--json]
 pacer doctor  [--json]
@@ -413,7 +432,7 @@ pacer daemon          # 內部使用，一般不需手動執行
 pacer version
 ```
 
-使用 `--json` 時，stdout 只輸出一個 JSON 物件，錯誤也採第 7.3 節格式。
+使用 `--json` 時，stdout 只輸出一個 JSON 物件，錯誤也採第 7.4 節格式。`--strict` 等同 `allow_partial: false`。
 
 ### 9.1 Exit Code
 
@@ -422,17 +441,19 @@ pacer version
 | 0 | 成功 |
 | 1 | 內部錯誤 |
 | 2 | 參數或設定檔錯誤 |
-| 3 | 額度不足（`throttle: true`） |
+| 3 | 額度不足（`throttle: true`）；部分核發屬於成功 |
 | 4 | Daemon 無法使用、版本不相容，或因有效租約而拒絕停止 |
 | 5 | 租約不存在或已到期 |
 | 6 | 需求超過機器容量，重試無效 |
 
-`doctor` 有任何檢查失敗時回傳 1；只有警告時回傳 0。
+Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得**用來表示額度不足，否則參數錯誤會被腳本當成限流而不斷重試。
+
+`doctor` 顯示生效的設定值，並檢查設定檔、權限、連線與容器環境。有任何檢查失敗時回傳 1；只有警告時回傳 0。
 
 ### 9.2 `pacer run`
 
 - 預設 `--count 1`、`--wait 60s`、`--owner run-<pid>`。
-- `--min` 預設**等於 `--count`**，因為命令的並發數通常已寫死，例如 `make -j4`。
+- 預設要求**完整核發** `--count`，因為命令的並發數通常已寫死，例如 `make -j4`。指定 `--allow-partial` 時，命令須自行讀取 `PACER_GRANTED_COUNT`。
 - 額度不足時依 `retry_after_ms` 重試，直到 `--wait` 逾時。
 - 直接執行命令，不經過 shell；繼承 stdin、stdout 與 stderr，pacer 訊息只寫入 stderr。
 - 每 `TTL / 3` 續租一次。收到 `lease_not_found` 時重新申請；申請失敗則警告並於下一週期重試，**不終止命令**。
@@ -451,63 +472,95 @@ pacer version
 
 ## 10. 設定檔
 
-以下為完整預設值；所有欄位都是選填：
+檔案位於 `~/.pacer/config.json`。以下為完整預設值；所有欄位都是選填：
 
 ```json
 {
-  "default_ttl_seconds": 60,
-  "ramp_seconds": 15,
-  "idle_exit_minutes": 30,
-  "reserve": {
-    "cpu_cores": 1,
-    "cpu_ratio": 0.15,
-    "mem_mb": 2048,
-    "mem_ratio": 0.10
-  },
-  "cpu_brake": {
-    "on_percent": 95,
-    "on_samples": 5,
-    "off_percent": 85,
-    "off_samples": 3
-  },
+  "ema_window_seconds": 10,
+  "idle_shutdown_seconds": 1800,
+  "default_lease_ttl_seconds": 60,
+  "max_lease_ttl_seconds": 3600,
+  "lease_ramp_seconds": 15,
   "disk_paths": [],
-  "min_free_disk_mb": 2048,
+  "reserve": {
+    "cpu_pct": 20.0,
+    "ram_mb": 2048,
+    "disk_free_mb": 4096
+  },
+  "burst_guard": {
+    "cpu_stop_pct": 95.0,
+    "cpu_stop_ticks": 5,
+    "cpu_resume_pct": 85.0,
+    "cpu_resume_ticks": 3
+  },
   "profiles": {
-    "cpu_heavy":   {"cpu_cores": 1.0,  "mem_mb": 768,  "max_slots": 0},
-    "mem_heavy":   {"cpu_cores": 0.5,  "mem_mb": 3072, "max_slots": 0},
-    "io_heavy":    {"cpu_cores": 0.25, "mem_mb": 256,  "max_slots": 4},
-    "agent_spawn": {"cpu_cores": 0.5,  "mem_mb": 768,  "max_slots": 8}
+    "cpu_heavy": {
+      "cpu_cores": 1.0,
+      "ram_mb": 768,
+      "max_concurrency": 0,
+      "description": "編譯、打包、密集運算或大型靜態分析"
+    },
+    "mem_heavy": {
+      "cpu_cores": 1.0,
+      "ram_mb": 3072,
+      "max_concurrency": 4,
+      "description": "大型瀏覽器自動化、JVM/Node 記憶體密集測試"
+    },
+    "io_heavy": {
+      "cpu_cores": 0.5,
+      "ram_mb": 512,
+      "max_concurrency": 6,
+      "description": "套件安裝、檔案掃描、大量 Git/磁碟讀寫"
+    },
+    "agent_spawn": {
+      "cpu_cores": 0.5,
+      "ram_mb": 1024,
+      "max_concurrency": 6,
+      "description": "開啟獨立的 AI 子代理（Sub-agent）"
+    }
   }
 }
 ```
 
-- `max_slots: 0` 代表無上限；`disk_paths` 為空時監控使用者家目錄所在磁碟。
-- `profiles` 依名稱合併；同名 Profile 整筆取代，並可新增自訂類型。
-- 驗證規則：Profile 成本必須大於 0；`max_slots` 不得為負；比例須介於 0（含）與 1（不含）之間；`off_percent` 必須小於 `on_percent`；TTL 須介於 10–3600；秒數、分鐘數與樣本數必須大於 0；保留量與磁碟門檻不得為負。
-- 未知欄位視為錯誤，避免拼字錯誤被忽略。
+- 檔案不存在時使用全部預設值；只寫部分欄位時，其餘欄位使用預設值。
+- 檔案存在但格式錯誤、數值無效或含有未知欄位時必須報錯，不得改用預設值。
+- `disk_paths` 為空時，監控使用者家目錄所在磁碟。專案位於其他磁碟時應自行加入。
+- `profiles` 依名稱合併：同名 Profile 逐欄覆寫，並可新增自訂類型；自訂類型必須提供 `cpu_cores` 與 `ram_mb`。
+- 驗證規則：
+  - `cpu_cores` 與 `ram_mb` 成本必須大於 0；`max_concurrency` 不得為負。
+  - `reserve.cpu_pct` 須介於 0（含）與 100（不含）；其他保留量不得為負。
+  - `0 < cpu_resume_pct < cpu_stop_pct ≤ 100`；次數必須大於 0。
+  - `10 ≤ default_lease_ttl_seconds ≤ max_lease_ttl_seconds ≤ 86400`。
+  - `ema_window_seconds` 與 `lease_ramp_seconds` 必須大於 0；`idle_shutdown_seconds` 不得為負。
 - Daemon 只在啟動時讀取設定；修改後執行 `pacer stop`，下次呼叫即生效。
+
+採樣間隔與監聽埠刻意不開放設定：前者會連帶改變 EMA 與硬煞車的實際秒數，後者一律由作業系統分配並記錄於 `daemon.json`。
 
 ## 11. 測試
 
 | 範圍 | 必要測試 |
 |---|---|
-| Estimator | 第 4.6 節四個案例、各種限制因素、`profile_cap`、小型機器的 `capacity` |
-| Sampler | EMA、單次突波、煞車啟動與解除、採樣中斷與重新暖機 |
-| Lease | 續租、到期、重複釋放、冪等鍵、`min_count`、並行申請不超過上限 |
+| Config | 檔案不存在、部分欄位、未知欄位、無效數值、Profile 合併 |
+| Estimator | 第 4.6 節七個案例、各種限制因素與優先順序、小型機器的 `capacity` |
+| Sampler | EMA、暖機、單次突波、煞車啟動與解除、採樣中斷與重新暖機 |
+| Lease | 續租、到期、重複釋放、冪等鍵、`allow_partial`、並行申請不超過上限、租約超過 ramp 且閒置時仍不超賣 |
 | Daemon | 同時冷啟動、殘留的 `daemon.json`、401 重試、版本不相容、`Host` 與 `Origin` 檢查 |
+| CLI | 每個 Exit Code、所有 `--json` 輸出可由 `encoding/json` 解析為單一物件 |
 | `pacer run` | Exit Code、續租、Daemon 重啟、等待逾時、巢狀執行 |
-| MCP | 四個 Tool 的 schema、額度不足與錯誤回應、stdout 無雜訊 |
+| MCP | 四個 Tool 的 schema、額度不足與錯誤回應、stdout 只含 JSON-RPC |
 
 整合測試在測試行程內以 `FakeProvider` 啟動 Daemon，將 `PACER_HOME` 指向暫存目錄，再執行真正的 CLI 與 MCP 行程連線。正式執行檔不提供切換假採集器的選項。
 
-CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；至少在 Linux 執行 `go test -race ./...`。Race detector 需要 CGO，因此該工作不設定 `CGO_ENABLED=0`。
+CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；至少在 Linux 執行 `go test -race ./...`。Windows 與 Linux 的 race detector 需要 CGO 與 C 編譯器，因此該工作不設定 `CGO_ENABLED=0`。開發機沒有 C 編譯器時，以 CI 的 `-race` 結果為準，不得直接略過。
 
 ## 12. 實作順序
 
-1. **核心**：`config`、`provider`、`broker`；完成 Estimator、Sampler 與 Lease 測試。
-2. **Daemon**：HTTP API、檔案鎖、背景啟動與安全檢查；完成 A2、A7、A11。
-3. **CLI**：查詢、租約、診斷與 `pacer run`；完成 A3、A6、A8。
-4. **MCP 與範本**：四個 Tool 與 `docs/agents/`；完成 A9。
-5. **發行**：六平台建置、Profile 校準與實機量測；完成 A1、A10。
+| 里程碑 | 交付項目 | 完成條件 |
+|---|---|---|
+| M1 核心 | `config`、`provider`、`broker` | Config、Estimator、Sampler、Lease 測試；A4、A5、A12 |
+| M2 Daemon | HTTP API、檔案鎖、背景啟動、安全檢查 | Daemon 測試；以測試 client 模擬 20 個同時冷啟動；A11 |
+| M3 CLI | 查詢、租約、診斷、`pacer run` | CLI 與 `pacer run` 測試；A3、A6、A7、A8 |
+| M4 MCP 與範本 | 四個 Tool、`docs/agents/` | MCP 測試；A2、A9 |
+| M5 發行 | 六平台建置、CI、Profile 校準、實機量測 | A1、A10 |
 
-A4 與 A5 在第 1 階段完成。每個階段的測試通過後，才進入下一階段。
+每個里程碑的測試（含 `-race`）通過後，才進入下一個。

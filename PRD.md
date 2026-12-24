@@ -33,7 +33,7 @@ pacer 是跨平台、單一執行檔的**本機 AI 資源仲介器（Local Resou
 | 名詞 | 定義 |
 |---|---|
 | 名額（slot） | 一個並發單位，例如一個編譯 worker、一個測試 worker 或一個子代理 |
-| Task Profile | 某類任務每個名額的估算 CPU 與記憶體成本，可另設名額上限 |
+| Task Profile | 某類任務每個名額的估算 CPU 與記憶體成本，可另設該類型的合計名額上限 |
 | 租約（Lease） | 某個 owner 在 TTL 內持有的 N 個名額 |
 | `max_safe_concurrency` | 此刻還能**額外**核發給該任務類型的名額上限，已扣除現有租約 |
 | `recommended_concurrency` | 建議申請量，不大於 `max_safe_concurrency`，為其他 Agent 留下空間 |
@@ -47,16 +47,17 @@ P0 為 MVP 必要項目，P1 為 MVP 之後的項目。
 
 | 編號 | 優先級 | 功能 | 需求 |
 |---|---|---|---|
-| F1 | P0 | 背景採樣 | 每秒採樣 CPU 使用率、可用記憶體與磁碟剩餘空間；CPU 使用 10 秒 EMA；記憶體取 EMA 與瞬間值的較小者；CPU 連續高負載時觸發硬煞車 |
+| F1 | P0 | 背景採樣 | 每秒採樣 CPU 使用率、可用記憶體與磁碟剩餘空間；磁碟空間不足時停止核發；CPU 使用 10 秒 EMA；記憶體取 EMA 與瞬間值的較小者；CPU 連續高負載時觸發硬煞車 |
 | F2 | P0 | 確定性額度 | 內建 `cpu_heavy`、`mem_heavy`、`io_heavy`、`agent_spawn`；相同輸入必須得到相同的額度、限制因素與原因說明 |
-| F3 | P0 | 短效租約 | 支援申請、續租、釋放與逾時回收；預設 TTL 60 秒，可指定 10–3600 秒；支援部分核發與最低名額；處理用量尚未反映到系統指標時的重複扣除 |
-| F4 | P0 | 共享 Daemon | 首次使用時自動啟動；同一使用者的所有 MCP 與 CLI 行程共用一個 Daemon；閒置後自動結束 |
+| F3 | P0 | 短效租約 | 支援申請、續租、釋放與逾時回收；預設 TTL 60 秒，可指定單次 TTL（預設上限 3600 秒）並重複續租；支援部分核發，也可要求完整核發；處理用量尚未反映到系統指標時的重複扣除 |
+| F4 | P0 | 共享 Daemon | 首次使用時自動啟動；同一使用者的所有 MCP 與 CLI 行程共用一個 Daemon；預設閒置 30 分鐘後自動結束，可設為常駐 |
 | F5 | P0 | MCP 與 CLI | MCP 使用 `stdio`；查詢與租約 CLI 支援 `--json` 及固定的 Exit Code |
 | F6 | P0 | 受管執行 | `pacer run -- <command>` 自動申請租約、執行命令、定期續租，並在結束時釋放 |
 | F7 | P0 | 設定與診斷 | 支援設定檔，以及 `status`、`doctor`、`stop`、`lease list` |
 | F8 | P0 | Agent 規則範本 | 提供 `AGENTS.md`、`SKILL.md` 與 Claude Code、Codex、Antigravity 的設定範例 |
 | F9 | P1 | 本機 Streamable HTTP | 由 Daemon 提供 MCP HTTP 端點 |
 | F10 | P1 | 其他採集來源 | 評估 GPU 指標與 Netdata；有實際需求時再設計介面 |
+| F11 | P1 | 容器資源限制 | 讀取 cgroup v2 的 CPU 與記憶體限制；MVP 只由 `doctor` 警告 |
 
 ### 為什麼需要受管執行
 
@@ -80,7 +81,7 @@ Agent 執行長時間的阻塞命令時，通常無法同時呼叫續租工具�
 ### 安全與隱私
 
 - 只監聽 `127.0.0.1`，所有 API 都需要隨機 Bearer Token。
-- Token 檔案只允許目前使用者存取：Unix 使用 `0600`；Windows 依賴使用者設定目錄的 ACL。
+- Token 檔案只允許目前使用者存取：Unix 使用 `0600`；Windows 依賴使用者家目錄的 ACL。
 - Daemon 不執行任何使用者命令。只有 `pacer run` 會執行使用者明確傳入的命令，且不經過 shell 解譯。
 - 不傳送遙測資料。
 
@@ -101,10 +102,11 @@ Agent 執行長時間的阻塞命令時，通常無法同時呼叫續租工具�
 | A2 | F3、F4、F5 | 以假採集器固定為 5 邏輯核心、CPU 0%、記憶體充足（`cpu_heavy` 上限為 4）；5 個 CLI 與 2 個 MCP client 同時各申請 1 個名額，總核發數必須**恰好為 4**，其餘 3 個收到 `granted_count: 0` |
 | A3 | F3 | 持有 60 秒租約的 client 異常結束後，額度在到期後 2 秒內歸還 |
 | A4 | F1 | CPU 單次突波至 100% 不觸發硬煞車；連續 5 次 ≥ 95% 必須觸發 |
-| A5 | F2 | IMPLEMENTATION.md 第 4.6 節的所有計算範例均通過測試 |
+| A5 | F2 | IMPLEMENTATION.md 第 4.6 節的七個計算範例均通過測試 |
 | A6 | F6 | `pacer run` 執行 150 秒的命令期間租約持續有效；命令結束後立即釋放，並回傳相同的 Exit Code |
-| A7 | F4 | 10 個行程同時冷啟動時，最後只有一個 Daemon，且所有行程都取得有效回應 |
+| A7 | F4 | 20 個行程同時冷啟動時，最後只有一個 Daemon，且所有行程都取得有效回應 |
 | A8 | F7 | 設定檔無效時，CLI 指出錯誤欄位並以 Exit Code 2 結束，不得默默改用預設值 |
 | A9 | F5、F8 | 完成 Claude Code（MCP `stdio`）與任一 Shell Agent（CLI）的端到端流程 |
 | A10 | 非功能 | 在 Windows、macOS、Linux 各至少一台實機上量測，符合第 6 節的記憶體、CPU、延遲與冷啟動要求 |
 | A11 | 安全 | 無 Token 或 Token 錯誤回傳 401；帶有 `Origin` 或錯誤 `Host` 的請求回傳 403 |
+| A12 | F2、F3 | 租約超過 15 秒且任務閒置時，再次申請仍不會使租約總成本超過帳本上限 |

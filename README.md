@@ -37,7 +37,7 @@
 需要 Go 1.26 以上。Go 1.21 以上若保留預設的 `GOTOOLCHAIN=auto`，會自動下載所需的工具鏈。
 
 ```bash
-git clone https://github.com/YOUR_ORG/pacer.git
+git clone https://github.com/erictheng93/pacer.git
 cd pacer
 go build ./cmd/pacer
 ```
@@ -47,7 +47,7 @@ go build ./cmd/pacer
 倉庫公開後，也可以直接安裝：
 
 ```bash
-go install github.com/YOUR_ORG/pacer/cmd/pacer@latest
+go install github.com/erictheng93/pacer/cmd/pacer@latest
 ```
 
 一次建置六個平台的執行檔（需要 `make`）：
@@ -78,7 +78,7 @@ pacer run --task cpu_heavy --count 4 -- make -j4
 # 查詢建議額度；只供參考，不會保留資源
 pacer budget --task cpu_heavy --json
 
-# 申請最多 4 個名額，可能只核發一部分
+# 申請最多 4 個名額，可能只核發一部分；加上 --strict 則要求全部核發
 pacer lease acquire --task cpu_heavy --count 4 --owner my-agent --json
 
 # 到期前續租，完成後釋放
@@ -91,13 +91,13 @@ pacer lease release --id <LEASE_ID> --json
 ```json
 {
   "task_type": "cpu_heavy",
-  "recommended_concurrency": 4,
-  "max_safe_concurrency": 6,
+  "recommended_concurrency": 3,
+  "max_safe_concurrency": 5,
   "throttle": false,
   "limiting_factor": "cpu",
   "retry_after_ms": 0,
   "active_leases_count": 1,
-  "reason": "cpu: 6.6 of 12.0 cores free; memory: 6963 MB free (after reserves and 1 active lease)"
+  "reason": "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"
 }
 ```
 
@@ -129,9 +129,9 @@ pacer lease release --id <LEASE_ID> --json
 
 1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`，且 `<n>` 必須等於命令的並發數。
 2. 啟動子代理時，呼叫 `acquire_lease`，將 `task_type` 設為 `agent_spawn`，並以 `ttl_seconds` 涵蓋預估時間（上限 3600）。沒有 MCP 時改用 `pacer lease acquire`。
-3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試。
+3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試，**不得**在沒有租約時自行開工。
 4. 工作完成或失敗後，立即釋放手動申請的租約。
-5. pacer 無法使用時，以並發數 1 執行，並告知使用者。
+5. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
 ```
 
 ---
@@ -145,7 +145,7 @@ pacer doctor        # 檢查設定、權限與連線
 pacer stop          # 停止 Daemon；有租約時需加 --force
 ```
 
-保留資源、任務成本與預設 TTL 可在 `config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
+設定與狀態檔位於 `~/.pacer`。保留資源、任務成本與預設 TTL 可在 `~/.pacer/config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
 
 ## 文件
 
