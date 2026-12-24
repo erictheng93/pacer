@@ -5,7 +5,7 @@
 
 **Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI** · **常駐記憶體目標低於 30 MB**
 
-> **開發狀態：M1（核心）已完成。** 目前只有內部套件，還沒有可執行檔；以下安裝與使用方式描述 MVP 的預定行為。
+> **開發狀態：MVP 測試中，尚未正式發行。** 核心、Daemon、CLI 與 MCP 已可使用；內建的任務成本尚未以真實專案校準。
 
 ---
 
@@ -151,7 +151,7 @@ pacer stop          # 停止 Daemon；有租約時需加 --force
 
 - [PRD.md](./PRD.md)：產品需求與驗收標準
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md)：架構、演算法與介面契約
-- `docs/agents/`：Agent 規則範本與設定範例（隨 MVP 提供）
+- [docs/agents/](./docs/agents/)：Agent 規則範本與 MCP 設定範例
 
 ## 授權
 
