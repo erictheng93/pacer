@@ -25,7 +25,7 @@ func TestLoadMissingFileUsesDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("got %+v", c)
 	}
-	if c.MaxLeaseTTLSeconds != 3600 || c.Reserve.RAMMB != 2048 || c.Profiles["cpu_heavy"].RAMMB != 768 {
+	if c.MaxLeaseTTLSeconds != 3600 || c.Reserve.RAMMB != 1024 || c.Profiles["cpu_heavy"].RAMMB != 768 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -52,12 +52,12 @@ func TestDefaultsMatchSpec(t *testing.T) {
 }
 
 func TestLoadMergesPartialFile(t *testing.T) {
-	c, err := Load(write(t, `{"reserve":{"ram_mb":1024},"profiles":{"cpu_heavy":{"ram_mb":900},"gpu":{"cpu_cores":1,"ram_mb":10}}}`))
+	c, err := Load(write(t, `{"reserve":{"ram_mb":512},"profiles":{"cpu_heavy":{"ram_mb":900},"gpu":{"cpu_cores":1,"ram_mb":10}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Default()
-	want.Reserve.RAMMB = 1024
+	want.Reserve.RAMMB = 512
 	p := want.Profiles["cpu_heavy"]
 	p.RAMMB = 900
 	want.Profiles["cpu_heavy"] = p

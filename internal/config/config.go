@@ -76,7 +76,7 @@ func Default() Config {
 		MaxLeaseTTLSeconds:     3600,
 		LeaseRampSeconds:       15,
 		DiskPaths:              []string{},
-		Reserve:                Reserve{CPUPct: 20, RAMMB: 2048, DiskFreeMB: 4096},
+		Reserve:                Reserve{CPUPct: 20, RAMMB: 1024, DiskFreeMB: 4096},
 		BurstGuard:             BurstGuard{CPUStopPct: 95, CPUStopTicks: 5, CPUResumePct: 85, CPUResumeTicks: 3},
 		Profiles: Profiles{
 			"cpu_heavy":   {CPUCores: 1, RAMMB: 768, Description: "編譯、打包、密集運算或大型靜態分析"},

@@ -97,7 +97,7 @@ pacer lease release --id <LEASE_ID> --json
   "limiting_factor": "cpu",
   "retry_after_ms": 0,
   "active_leases_count": 1,
-  "reason": "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"
+  "reason": "cpu: 5.0 of 10.0 cores free; ram: 8192 MB free (after reserves and 1 active lease)"
 }
 ```
 

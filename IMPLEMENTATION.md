@@ -137,7 +137,7 @@ type MetricsProvider interface {
 ### 4.2 系統保留量
 
 - CPU：`cpu_reserve = 邏輯核心數 × reserve.cpu_pct / 100`，預設 20%。
-- RAM：`ram_reserve = min(reserve.ram_mb, 總 RAM × 20%)`，預設 2048 MB。`min()` 避免小記憶體機器保留過多，也不會在門檻附近跳變。
+- RAM：`ram_reserve = min(reserve.ram_mb, 總 RAM × 20%)`，預設 1024 MB。`min()` 避免小記憶體機器保留過多，也不會在門檻附近跳變。
 - 磁碟：任一監控路徑的剩餘空間低於 `reserve.disk_free_mb`（預設 4096 MB）時，停止核發**所有**任務類型。
 
 設定的 RAM 保留量因上限而降低時，`doctor` 必須顯示實際生效值。
@@ -208,13 +208,13 @@ throttle    = (max_safe == 0)
 
 | 案例 | 核心 | 總 RAM | CPU EMA | 可用 RAM | 現有租約 | 年齡 | 查詢類型 | CPU 可用 | RAM 可用 | `max_safe` | `recommended` | `limiting_factor` |
 |---|---:|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---|
-| A 任務已穩定 | 10 | 16384 | 30% | 9216 | `agent_spawn` × 1 | 60 | `cpu_heavy` | 5.0 | 7168.0 | 5 | 3 | `cpu` |
-| B 剛核發 | 10 | 16384 | 10% | 12000 | `cpu_heavy` × 2 | 3 | `cpu_heavy` | 5.4 | 8723.2 | 5 | 3 | `cpu` |
-| C RAM 不足 | 8 | 16384 | 20% | 5000 | 無 | 0 | `mem_heavy` | 4.8 | 2952.0 | 0 | 0 | `ram` |
-| D 租約閒置 | 10 | 16384 | 0% | 14000 | `cpu_heavy` × 8 | 60 | `cpu_heavy` | 0.0 | 8192.0 | 0 | 0 | `cpu` |
-| E 可用 RAM 低於保留量 | 8 | 16384 | 20% | 1500 | 無 | 0 | `cpu_heavy` | 4.8 | 0.0 | 0 | 0 | `ram` |
-| F 類型已達上限 | 64 | 131072 | 25% | 100000 | `io_heavy` × 6 | 60 | `io_heavy` | 35.2 | 97952.0 | 0 | 0 | `profile_cap` |
-| G 8 GB 筆電 | 8 | 8192 | 20% | 3072 | 無 | 0 | `cpu_heavy` | 4.8 | 1433.6 | 1 | 1 | `ram` |
+| A 任務已穩定 | 10 | 16384 | 30% | 9216 | `agent_spawn` × 1 | 60 | `cpu_heavy` | 5.0 | 8192.0 | 5 | 3 | `cpu` |
+| B 剛核發 | 10 | 16384 | 10% | 12000 | `cpu_heavy` × 2 | 3 | `cpu_heavy` | 5.4 | 9747.2 | 5 | 3 | `cpu` |
+| C RAM 不足 | 8 | 16384 | 20% | 4000 | 無 | 0 | `mem_heavy` | 4.8 | 2976.0 | 0 | 0 | `ram` |
+| D 租約閒置 | 10 | 16384 | 0% | 14000 | `cpu_heavy` × 8 | 60 | `cpu_heavy` | 0.0 | 9216.0 | 0 | 0 | `cpu` |
+| E 可用 RAM 低於保留量 | 8 | 16384 | 20% | 900 | 無 | 0 | `cpu_heavy` | 4.8 | 0.0 | 0 | 0 | `ram` |
+| F 類型已達上限 | 64 | 131072 | 25% | 100000 | `io_heavy` × 6 | 60 | `io_heavy` | 35.2 | 98976.0 | 0 | 0 | `profile_cap` |
+| G 4 GB 小型機器 | 4 | 4096 | 20% | 2048 | 無 | 0 | `cpu_heavy` | 2.4 | 1228.8 | 1 | 1 | `ram` |
 
 RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用預設設定，磁碟空間充足、硬煞車未啟動，瞬間可用 RAM 等於 EMA。
 
@@ -320,7 +320,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
   "limiting_factor": "cpu",
   "retry_after_ms": 0,
   "active_leases_count": 1,
-  "reason": "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"
+  "reason": "cpu: 5.0 of 10.0 cores free; ram: 8192 MB free (after reserves and 1 active lease)"
 }
 ```
 
@@ -484,7 +484,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
   "disk_paths": [],
   "reserve": {
     "cpu_pct": 20.0,
-    "ram_mb": 2048,
+    "ram_mb": 1024,
     "disk_free_mb": 4096
   },
   "burst_guard": {

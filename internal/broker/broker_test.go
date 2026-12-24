@@ -66,7 +66,7 @@ func TestBudgetMatchesSpecExample(t *testing.T) {
 		time.Sleep(20 * time.Second)
 		got, err := b.Budget("cpu_heavy")
 		want := protocol.Budget{TaskType: "cpu_heavy", RecommendedConcurrency: 3, MaxSafeConcurrency: 5, LimitingFactor: "cpu", ActiveLeasesCount: 1,
-			Reason: "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"}
+			Reason: "cpu: 5.0 of 10.0 cores free; ram: 8192 MB free (after reserves and 1 active lease)"}
 		if err != nil || got != want {
 			t.Fatalf("got %+v %v", got, err)
 		}
@@ -240,7 +240,7 @@ func TestListAndStatus(t *testing.T) {
 			t.Fatalf("%+v", l)
 		}
 		s := b.Status()
-		if s.LogicalCores != 5 || s.ActiveLeasesCount != 2 || s.EffectiveReserveRAMMB != 2048 || s.AvailRAMCurrentMB != 60000 || s.SampleAgeMS > 1000 {
+		if s.LogicalCores != 5 || s.ActiveLeasesCount != 2 || s.EffectiveReserveRAMMB != 1024 || s.AvailRAMCurrentMB != 60000 || s.SampleAgeMS > 1000 {
 			t.Fatalf("%+v", s)
 		}
 	})
