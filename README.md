@@ -34,6 +34,23 @@
 
 ## 安裝
 
+### 下載執行檔
+
+從 [Releases](https://github.com/erictheng93/pacer/releases/latest) 下載對應平台的檔案，改名為 `pacer`（Windows 為 `pacer.exe`）並放入 `PATH`。macOS 與 Linux 還需執行 `chmod +x pacer`。
+
+執行檔**沒有 Windows 或 macOS 的發行者簽章**，系統可能會警告。請先確認檔案確實由本倉庫的原始碼建置（需要 [GitHub CLI](https://cli.github.com/)），也可以比對 `SHA256SUMS`：
+
+```bash
+gh attestation verify <下載的檔案> --repo erictheng93/pacer
+```
+
+確認後再允許執行：
+
+- **Windows**：在 SmartScreen 視窗選「其他資訊」→「仍要執行」，或在 PowerShell 執行 `Unblock-File .\pacer.exe`。
+- **macOS**：執行 `xattr -d com.apple.quarantine pacer`。
+
+### 自行編譯
+
 需要 Go 1.26 以上。Go 1.21 以上若保留預設的 `GOTOOLCHAIN=auto`，會自動下載所需的工具鏈。
 
 ```bash
@@ -44,7 +61,7 @@ go build ./cmd/pacer
 
 這會在目前目錄產生 `pacer`（Windows 為 `pacer.exe`）。請將它放入 `PATH`。
 
-倉庫公開後，也可以直接安裝：
+也可以直接安裝：
 
 ```bash
 go install github.com/erictheng93/pacer/cmd/pacer@latest
@@ -130,8 +147,9 @@ pacer lease release --id <LEASE_ID> --json
 1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`，且 `<n>` 必須等於命令的並發數。
 2. 啟動子代理時，呼叫 `acquire_lease`，將 `task_type` 設為 `agent_spawn`，並以 `ttl_seconds` 涵蓋預估時間（上限 3600）。沒有 MCP 時改用 `pacer lease acquire`。
 3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試，**不得**在沒有租約時自行開工。
-4. 工作完成或失敗後，立即釋放手動申請的租約。
-5. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
+4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）時，把 `<n>` 與命令的並發數**一起減半**再試，直到 1；仍拿不到就告知使用者。
+5. 工作完成或失敗後，立即釋放手動申請的租約。
+6. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
 ```
 
 ---
