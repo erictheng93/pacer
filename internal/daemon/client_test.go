@@ -416,3 +416,32 @@ func TestSpawnedDaemonHoldsNoPipes(t *testing.T) {
 		t.Error("daemon did not outlive the client")
 	}
 }
+
+// Clients testing the lock at the same moment must not take each other for a
+// daemon: that would make a stale daemon.json look alive.
+func TestLockTestsDoNotLookLikeADaemon(t *testing.T) {
+	dir := t.TempDir()
+	release, err := acquireLock(dir)
+	if release == nil {
+		t.Fatal(err)
+	}
+	if !locked(dir) {
+		t.Error("a daemon's lock was not noticed")
+	}
+	release()
+	var wg sync.WaitGroup
+	var wrong atomic.Int32
+	for range 16 {
+		wg.Go(func() {
+			for range 300 {
+				if locked(dir) {
+					wrong.Add(1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := wrong.Load(); n != 0 {
+		t.Errorf("%d of 4800 tests saw a daemon that does not exist", n)
+	}
+}

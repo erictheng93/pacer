@@ -81,7 +81,7 @@ func acquireLock(dir string) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	ok, err := tryLock(f)
+	ok, err := tryLock(f, true)
 	if !ok {
 		f.Close()
 		return nil, err
@@ -89,16 +89,16 @@ func acquireLock(dir string) (release func(), err error) {
 	return func() { unlock(f); f.Close() }, nil
 }
 
-// locked reports whether a daemon holds the lock. It creates nothing. It holds
-// the lock for an instant itself, so a daemon starting right then gives up;
-// clients start another.
+// locked reports whether a daemon holds the lock. It creates nothing. Its
+// own lock is shared, so clients never take each other for a daemon. A daemon
+// starting at that instant gives up, and clients start another.
 func locked(dir string) bool {
 	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR, 0)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	ok, err := tryLock(f)
+	ok, err := tryLock(f, false)
 	if ok {
 		unlock(f)
 	}

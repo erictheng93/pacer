@@ -227,8 +227,11 @@ func send(ctx context.Context, st state, method, path string, body []byte, timeo
 // user can reach the lock file, and its holder removes a stale daemon.json.
 func (c *Client) probe(ctx context.Context) (state, protocol.Health, bool) {
 	var h protocol.Health
+	if !locked(c.dir) {
+		return state{}, h, false
+	}
 	st, err := readState(c.dir)
-	if err != nil || !locked(c.dir) {
+	if err != nil {
 		return st, h, false
 	}
 	status, data, err := send(ctx, st, http.MethodGet, "/v1/health", nil, healthTimeout)

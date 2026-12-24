@@ -271,7 +271,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 ### 6.2 啟動流程
 
-1. Client 讀取 `daemon.json`。只有在 `daemon.lock` 確實被持有時才送出請求，否則視為殘留檔案；這可避免把 Token 送給接手舊埠號的其他程式。接著以 500 ms 逾時呼叫 `GET /v1/health`，並檢查回應的 `service` 與 `api_version`；只收到 HTTP 200 不足以認定對方是 pacer。
+1. Client 先以**共享鎖**測試 `daemon.lock`；只有 Daemon 的獨占鎖會使測試失敗，client 之間不會互相誤判。鎖確實被持有時才讀取 `daemon.json` 並送出請求，否則視為殘留檔案；這可避免把 Token 送給接手舊埠號的其他程式。接著以 500 ms 逾時呼叫 `GET /v1/health`，並檢查回應的 `service` 與 `api_version`；只收到 HTTP 200 不足以認定對方是 pacer。
 2. 失敗時先驗證設定檔；無效則顯示欄位錯誤並以 Exit Code 2 結束。
 3. 設定有效時啟動 `pacer daemon`，每 50 ms 重試，最多等待 5 秒。
 4. Daemon 取得檔案鎖，並立即刪除殘留的 `daemon.json`；取得失敗代表已有其他 Daemon，直接正常結束，且不得修改 `daemon.json`。Unix 使用 `Flock`，Windows 使用 `LockFileEx`。
