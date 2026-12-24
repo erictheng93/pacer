@@ -44,6 +44,9 @@ pacer/
 │   │   └── lease.go             # 租約表
 │   ├── cli/
 │   │   ├── commands.go          # 子命令與輸出
+│   │   ├── doctor.go
+│   │   ├── signal_unix.go
+│   │   ├── signal_windows.go
 │   │   └── run.go               # pacer run
 │   ├── config/config.go         # 設定、預設值、驗證與路徑
 │   ├── daemon/
@@ -457,7 +460,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 - 額度不足時依 `retry_after_ms` 重試，直到 `--wait` 逾時。
 - 直接執行命令，不經過 shell；繼承 stdin、stdout 與 stderr，pacer 訊息只寫入 stderr。
 - 每 `TTL / 3` 續租一次。收到 `lease_not_found` 時重新申請；申請失敗則警告並於下一週期重試，**不終止命令**。
-- 命令結束、收到中斷訊號或啟動失敗時釋放租約。Unix 將 SIGINT 與 SIGTERM 轉送給子行程；Windows 由主控台傳遞 Ctrl+C，pacer 等待子行程結束。
+- 命令結束、收到中斷訊號或啟動失敗時釋放租約。Unix 將 SIGTERM 轉送給子行程；SIGINT 只在 pacer 不屬於終端機前景行程群組時轉送，因為終端機的 Ctrl+C 已直接送達子行程，重複送出會讓許多工具跳過清理；Windows 由主控台傳遞 Ctrl+C，pacer 等待子行程結束。
 - 為子行程設定 `PACER_LEASE_ID`、`PACER_GRANTED_COUNT` 與 `PACER_TASK_TYPE`。
 - 巢狀執行時，若已有 `PACER_LEASE_ID` 且 `PACER_TASK_TYPE` 不是 `agent_spawn`，直接執行命令而不重複申請，避免互相等待。
 
@@ -523,7 +526,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 ```
 
 - 檔案不存在時使用全部預設值；只寫部分欄位時，其餘欄位使用預設值。
-- 檔案存在但格式錯誤、數值無效或含有未知欄位時必須報錯，不得改用預設值。
+- 檔案存在但格式錯誤、數值無效、含有 `null` 或未知欄位時必須報錯，不得改用預設值。
 - `disk_paths` 為空時，監控使用者家目錄所在磁碟。專案位於其他磁碟時應自行加入。
 - `profiles` 依名稱合併：同名 Profile 逐欄覆寫，並可新增自訂類型；自訂類型必須提供 `cpu_cores` 與 `ram_mb`。
 - 驗證規則：
