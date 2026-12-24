@@ -222,11 +222,13 @@ func send(ctx context.Context, st state, method, path string, body []byte, timeo
 }
 
 // probe reports the daemon named by daemon.json, if a pacer daemon answers
-// there. Another program may have taken over a dead daemon's port.
+// there. Another program may have taken over a dead daemon's port, so nothing is
+// sent, least of all the token, unless a live daemon holds the lock. Only this
+// user can reach the lock file, and its holder removes a stale daemon.json.
 func (c *Client) probe(ctx context.Context) (state, protocol.Health, bool) {
 	var h protocol.Health
 	st, err := readState(c.dir)
-	if err != nil {
+	if err != nil || !locked(c.dir) {
 		return st, h, false
 	}
 	status, data, err := send(ctx, st, http.MethodGet, "/v1/health", nil, healthTimeout)

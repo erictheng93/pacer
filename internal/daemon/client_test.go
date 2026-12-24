@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -202,19 +203,30 @@ func fakeState(t *testing.T, dir string, srv *httptest.Server, token string) {
 func TestStaleStatePortOfAnotherServer(t *testing.T) {
 	t.Parallel()
 	dir := testDir(t, "")
+	// It even poses as pacer. The client must not contact it, neither before the
+	// new daemon starts nor while that one holds the lock but is still warming up.
+	var requests atomic.Int32
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, `{"status":"ok"}`)
+		requests.Add(1)
+		json.NewEncoder(w).Encode(protocol.Health{Service: protocol.ServiceName, APIVersion: protocol.APIVersion, PID: 1})
 	}))
 	defer other.Close()
 	fakeState(t, dir, other, "old")
-	if h := health(t, NewClient(dir, "test")); h.Service != protocol.ServiceName || h.PID <= 1 {
+	if h := health(t, NewClient(dir, "test")); h.PID <= 1 {
 		t.Errorf("health = %+v", h)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("sent the token to another program %d times", n)
 	}
 }
 
 // fakeDaemon answers health like pacer and leaves other requests to handle.
-// Only the client's own retries are under test, so it takes no lock.
 func fakeDaemon(t *testing.T, dir string, handle http.HandlerFunc) *httptest.Server {
+	unlock, err := acquireLock(dir)
+	if unlock == nil {
+		t.Fatal("lock is taken", err)
+	}
+	t.Cleanup(unlock)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/health" {
 			json.NewEncoder(w).Encode(protocol.Health{Service: "pacer", APIVersion: protocol.APIVersion})

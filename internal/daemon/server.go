@@ -54,6 +54,11 @@ func Serve(ctx context.Context, o Options) error {
 		return err // nil if another daemon is running
 	}
 	defer release()
+	// A daemon that was killed left it behind; its port may belong to another
+	// program by now, and clients trust the file while the lock is held.
+	if err := removeState(o.Dir); err != nil {
+		return err
+	}
 
 	// Only the lock holder may empty the log: a loser would wipe the winner's.
 	logPath := filepath.Join(o.Dir, logFile)

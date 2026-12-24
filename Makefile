@@ -1,5 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -s -w -X main.version=$(VERSION)
+# Exported and quoted, never pasted into the recipe: a tag name may contain $(...).
+export VERSION
 
 .PHONY: test race build-all
 
@@ -15,5 +16,5 @@ build-all:
 	@set -e; for os in windows darwin linux; do for arch in amd64 arm64; do \
 		ext=; [ $$os = windows ] && ext=.exe; \
 		echo "dist/pacer-$$os-$$arch$$ext"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags '$(LDFLAGS)' -o dist/pacer-$$os-$$arch$$ext ./cmd/pacer; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w -X main.version=$$VERSION" -o dist/pacer-$$os-$$arch$$ext ./cmd/pacer; \
 	done; done
