@@ -11,7 +11,7 @@ import (
 // metrics is what the estimator needs to know about the machine right now.
 type metrics struct {
 	valid        bool
-	logicalCores int
+	logicalCores float64
 	cpuEMA       float64
 	totalRAMMB   float64
 	availRAMMB   float64 // the lower of the current value and the EMA
@@ -38,7 +38,7 @@ func slots(free, cost float64) int {
 
 // emptyMachineSlots is how many slots would fit with no leases and no other load.
 func emptyMachineSlots(cfg config.Config, m metrics, p config.Profile) int {
-	cpu := float64(m.logicalCores) * (1 - cfg.Reserve.CPUPct/100)
+	cpu := m.logicalCores * (1 - cfg.Reserve.CPUPct/100)
 	return min(slots(cpu, p.CPUCores), slots(m.totalRAMMB-ramReserveMB(cfg, m.totalRAMMB), p.RAMMB))
 }
 
@@ -63,7 +63,7 @@ func estimateSlots(cfg config.Config, m metrics, leases []*lease, taskType strin
 
 	// Ledger: leased cost never exceeds the machine, even if leases sit idle.
 	// Measured: other programs' use, plus leased cost not yet visible in it.
-	cores := float64(m.logicalCores)
+	cores := m.logicalCores
 	cpuUsable := cores * (1 - cfg.Reserve.CPUPct/100)
 	e.cpuFree = max(0, min(cpuUsable-cpuCost, cpuUsable-cores*m.cpuEMA/100-cpuPending))
 	ramReserve := ramReserveMB(cfg, m.totalRAMMB)

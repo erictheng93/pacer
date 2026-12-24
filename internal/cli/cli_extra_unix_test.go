@@ -21,10 +21,7 @@ func TestDoctorReportsContainer(t *testing.T) {
 	}
 	h := newHarness(t, brokerClient{newBroker(t)})
 	h.run("doctor", "--json")
-	want := "ok"
-	if inContainer("/") {
-		want = "warn"
-	}
+	want := checkContainer("/").Status
 	if got := checkStatus(t, oneObject(t, h.out.String()), "container"); got != want {
 		t.Errorf("container check %q, want %q", got, want)
 	}

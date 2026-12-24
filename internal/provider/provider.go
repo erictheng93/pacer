@@ -10,7 +10,7 @@ import (
 // can go negative instead of wrapping around.
 type Snapshot struct {
 	At           time.Time
-	LogicalCores int
+	LogicalCores float64 // a container may be limited to a fraction
 	CPUPercent   float64 // whole machine, 0-100
 	TotalRAMMB   float64
 	AvailRAMMB   float64

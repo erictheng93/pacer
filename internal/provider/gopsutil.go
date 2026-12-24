@@ -18,6 +18,7 @@ const mb = 1 << 20
 type Gopsutil struct {
 	cores     int
 	diskPaths []string
+	cgroup    *cgroup
 }
 
 // NewGopsutil watches the given paths, or the home directory if there are none.
@@ -36,7 +37,7 @@ func NewGopsutil(diskPaths []string) (*Gopsutil, error) {
 	if cores < 1 {
 		return nil, errors.New("count CPUs: got none")
 	}
-	return &Gopsutil{cores: cores, diskPaths: diskPaths}, nil
+	return &Gopsutil{cores: cores, diskPaths: diskPaths, cgroup: newCgroup("/")}, nil
 }
 
 // Snapshot reports CPU use since the previous call, so the first result covers
@@ -54,7 +55,7 @@ func (g *Gopsutil) Snapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("memory: %w", err)
 	}
 	s := Snapshot{
-		LogicalCores: g.cores,
+		LogicalCores: float64(g.cores),
 		CPUPercent:   pct[0],
 		TotalRAMMB:   float64(vm.Total) / mb,
 		AvailRAMMB:   float64(vm.Available) / mb,
@@ -69,5 +70,8 @@ func (g *Gopsutil) Snapshot(ctx context.Context) (Snapshot, error) {
 		}
 	}
 	s.At = time.Now()
+	if err := g.cgroup.limit(&s); err != nil {
+		return Snapshot{}, fmt.Errorf("cgroup: %w", err)
+	}
 	return s, nil
 }

@@ -76,11 +76,7 @@ func (a *app) doctor(args []string) int {
 		r.Checks = append(r.Checks, checkPermissions(runtime.GOOS, dir, home))
 	}
 	if runtime.GOOS == "linux" {
-		if inContainer("/") {
-			r.add("container", statusWarn, "running in a container; metrics may reflect the host")
-		} else {
-			r.add("container", statusOK, "not in a container")
-		}
+		r.Checks = append(r.Checks, checkContainer("/"))
 	}
 
 	exit := exitOK
@@ -133,6 +129,17 @@ func checkPermissions(goos, dir, home string) check {
 		}
 	}
 	return check{"permissions", statusOK, "private to this user"}
+}
+
+// checkContainer warns when resource limits exist that the provider cannot read.
+func checkContainer(root string) check {
+	if !inContainer(root) {
+		return check{"container", statusOK, "not in a container"}
+	}
+	if _, err := os.Stat(filepath.Join(root, "sys/fs/cgroup/cgroup.controllers")); err != nil {
+		return check{"container", statusWarn, "running in a container without cgroup v2; metrics may reflect the host"}
+	}
+	return check{"container", statusOK, "running in a container; its cgroup v2 CPU and memory limits are respected"}
 }
 
 // inContainer looks for the usual marks under root.
