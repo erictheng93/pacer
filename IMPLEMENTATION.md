@@ -44,6 +44,9 @@ pacer/
 │   │   └── lease.go             # 租約表
 │   ├── cli/
 │   │   ├── commands.go          # 子命令與輸出
+│   │   ├── doctor.go
+│   │   ├── signal_unix.go
+│   │   ├── signal_windows.go
 │   │   └── run.go               # pacer run
 │   ├── config/config.go         # 設定、預設值、驗證與路徑
 │   ├── daemon/
@@ -137,7 +140,7 @@ type MetricsProvider interface {
 ### 4.2 系統保留量
 
 - CPU：`cpu_reserve = 邏輯核心數 × reserve.cpu_pct / 100`，預設 20%。
-- RAM：`ram_reserve = min(reserve.ram_mb, 總 RAM × 20%)`，預設 2048 MB。`min()` 避免小記憶體機器保留過多，也不會在門檻附近跳變。
+- RAM：`ram_reserve = min(reserve.ram_mb, 總 RAM × 20%)`，預設 1024 MB。`min()` 避免小記憶體機器保留過多，也不會在門檻附近跳變。
 - 磁碟：任一監控路徑的剩餘空間低於 `reserve.disk_free_mb`（預設 4096 MB）時，停止核發**所有**任務類型。
 
 設定的 RAM 保留量因上限而降低時，`doctor` 必須顯示實際生效值。
@@ -208,13 +211,13 @@ throttle    = (max_safe == 0)
 
 | 案例 | 核心 | 總 RAM | CPU EMA | 可用 RAM | 現有租約 | 年齡 | 查詢類型 | CPU 可用 | RAM 可用 | `max_safe` | `recommended` | `limiting_factor` |
 |---|---:|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---|
-| A 任務已穩定 | 10 | 16384 | 30% | 9216 | `agent_spawn` × 1 | 60 | `cpu_heavy` | 5.0 | 7168.0 | 5 | 3 | `cpu` |
-| B 剛核發 | 10 | 16384 | 10% | 12000 | `cpu_heavy` × 2 | 3 | `cpu_heavy` | 5.4 | 8723.2 | 5 | 3 | `cpu` |
-| C RAM 不足 | 8 | 16384 | 20% | 5000 | 無 | 0 | `mem_heavy` | 4.8 | 2952.0 | 0 | 0 | `ram` |
-| D 租約閒置 | 10 | 16384 | 0% | 14000 | `cpu_heavy` × 8 | 60 | `cpu_heavy` | 0.0 | 8192.0 | 0 | 0 | `cpu` |
-| E 可用 RAM 低於保留量 | 8 | 16384 | 20% | 1500 | 無 | 0 | `cpu_heavy` | 4.8 | 0.0 | 0 | 0 | `ram` |
-| F 類型已達上限 | 64 | 131072 | 25% | 100000 | `io_heavy` × 6 | 60 | `io_heavy` | 35.2 | 97952.0 | 0 | 0 | `profile_cap` |
-| G 8 GB 筆電 | 8 | 8192 | 20% | 3072 | 無 | 0 | `cpu_heavy` | 4.8 | 1433.6 | 1 | 1 | `ram` |
+| A 任務已穩定 | 10 | 16384 | 30% | 9216 | `agent_spawn` × 1 | 60 | `cpu_heavy` | 5.0 | 8192.0 | 5 | 3 | `cpu` |
+| B 剛核發 | 10 | 16384 | 10% | 12000 | `cpu_heavy` × 2 | 3 | `cpu_heavy` | 5.4 | 9747.2 | 5 | 3 | `cpu` |
+| C RAM 不足 | 8 | 16384 | 20% | 4000 | 無 | 0 | `mem_heavy` | 4.8 | 2976.0 | 0 | 0 | `ram` |
+| D 租約閒置 | 10 | 16384 | 0% | 14000 | `cpu_heavy` × 8 | 60 | `cpu_heavy` | 0.0 | 9216.0 | 0 | 0 | `cpu` |
+| E 可用 RAM 低於保留量 | 8 | 16384 | 20% | 900 | 無 | 0 | `cpu_heavy` | 4.8 | 0.0 | 0 | 0 | `ram` |
+| F 類型已達上限 | 64 | 131072 | 25% | 100000 | `io_heavy` × 6 | 60 | `io_heavy` | 35.2 | 98976.0 | 0 | 0 | `profile_cap` |
+| G 4 GB 小型機器 | 4 | 4096 | 20% | 2048 | 無 | 0 | `cpu_heavy` | 2.4 | 1228.8 | 1 | 1 | `ram` |
 
 RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用預設設定，磁碟空間充足、硬煞車未啟動，瞬間可用 RAM 等於 EMA。
 
@@ -268,10 +271,10 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 ### 6.2 啟動流程
 
-1. Client 讀取 `daemon.json`，以 500 ms 逾時呼叫 `GET /v1/health`，並檢查回應的 `service` 與 `api_version`；只收到 HTTP 200 不足以認定對方是 pacer。
+1. Client 先以**共享鎖**測試 `daemon.lock`；只有 Daemon 的獨占鎖會使測試失敗，client 之間不會互相誤判。鎖確實被持有時才讀取 `daemon.json` 並送出請求，否則視為殘留檔案；這可避免把 Token 送給接手舊埠號的其他程式。接著以 500 ms 逾時呼叫 `GET /v1/health`，並檢查回應的 `service` 與 `api_version`；只收到 HTTP 200 不足以認定對方是 pacer。
 2. 失敗時先驗證設定檔；無效則顯示欄位錯誤並以 Exit Code 2 結束。
 3. 設定有效時啟動 `pacer daemon`，每 50 ms 重試，最多等待 5 秒。
-4. Daemon 取得檔案鎖；取得失敗代表已有其他 Daemon，直接正常結束，且不得修改 `daemon.json`。Unix 使用 `Flock`，Windows 使用 `LockFileEx`。
+4. Daemon 取得檔案鎖，並立即刪除殘留的 `daemon.json`；取得失敗代表已有其他 Daemon，直接正常結束，且不得修改 `daemon.json`。Unix 使用 `Flock`，Windows 使用 `LockFileEx`。
 5. Daemon 監聽 `127.0.0.1:0`、產生新的 32 bytes Token、完成暖機，再以「暫存檔加 rename」寫入 `daemon.json`。
 6. Client 收到 401 時重新讀取一次 `daemon.json`，再重試一次。
 
@@ -320,7 +323,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
   "limiting_factor": "cpu",
   "retry_after_ms": 0,
   "active_leases_count": 1,
-  "reason": "cpu: 5.0 of 10.0 cores free; ram: 7168 MB free (after reserves and 1 active lease)"
+  "reason": "cpu: 5.0 of 10.0 cores free; ram: 8192 MB free (after reserves and 1 active lease)"
 }
 ```
 
@@ -457,7 +460,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 - 額度不足時依 `retry_after_ms` 重試，直到 `--wait` 逾時。
 - 直接執行命令，不經過 shell；繼承 stdin、stdout 與 stderr，pacer 訊息只寫入 stderr。
 - 每 `TTL / 3` 續租一次。收到 `lease_not_found` 時重新申請；申請失敗則警告並於下一週期重試，**不終止命令**。
-- 命令結束、收到中斷訊號或啟動失敗時釋放租約。Unix 將 SIGINT 與 SIGTERM 轉送給子行程；Windows 由主控台傳遞 Ctrl+C，pacer 等待子行程結束。
+- 命令結束、收到中斷訊號或啟動失敗時釋放租約。Unix 將 SIGTERM 轉送給子行程；SIGINT 只在 pacer 不屬於終端機前景行程群組時轉送，因為終端機的 Ctrl+C 已直接送達子行程，重複送出會讓許多工具跳過清理；Windows 由主控台傳遞 Ctrl+C，pacer 等待子行程結束。
 - 為子行程設定 `PACER_LEASE_ID`、`PACER_GRANTED_COUNT` 與 `PACER_TASK_TYPE`。
 - 巢狀執行時，若已有 `PACER_LEASE_ID` 且 `PACER_TASK_TYPE` 不是 `agent_spawn`，直接執行命令而不重複申請，避免互相等待。
 
@@ -484,7 +487,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
   "disk_paths": [],
   "reserve": {
     "cpu_pct": 20.0,
-    "ram_mb": 2048,
+    "ram_mb": 1024,
     "disk_free_mb": 4096
   },
   "burst_guard": {
@@ -523,7 +526,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 ```
 
 - 檔案不存在時使用全部預設值；只寫部分欄位時，其餘欄位使用預設值。
-- 檔案存在但格式錯誤、數值無效或含有未知欄位時必須報錯，不得改用預設值。
+- 檔案存在但格式錯誤、數值無效、含有 `null` 或未知欄位時必須報錯，不得改用預設值。
 - `disk_paths` 為空時，監控使用者家目錄所在磁碟。專案位於其他磁碟時應自行加入。
 - `profiles` 依名稱合併：同名 Profile 逐欄覆寫，並可新增自訂類型；自訂類型必須提供 `cpu_cores` 與 `ram_mb`。
 - 驗證規則：
