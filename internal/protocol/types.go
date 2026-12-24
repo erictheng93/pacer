@@ -8,7 +8,42 @@ const (
 	CodeLeaseNotFound          = "lease_not_found"
 	CodeIdempotencyKeyConflict = "idempotency_key_conflict"
 	CodeProfileExceedsCapacity = "profile_exceeds_capacity"
+	CodeUnauthorized           = "unauthorized"
+	CodeForbidden              = "forbidden"
+	CodeActiveLeases           = "active_leases"
+	CodeInternal               = "internal"
 )
+
+// APIVersion increases with every incompatible change to the daemon's HTTP API.
+const APIVersion = 1
+
+// ServiceName identifies a pacer daemon in Health.
+const ServiceName = "pacer"
+
+type Health struct {
+	Service       string `json:"service"`
+	Version       string `json:"version"`
+	APIVersion    int    `json:"api_version"`
+	PID           int    `json:"pid"`
+	UptimeSeconds int    `json:"uptime_seconds"`
+}
+
+type RenewRequest struct {
+	TTLSeconds *int `json:"ttl_seconds,omitempty"`
+}
+
+type ShutdownRequest struct {
+	Force bool `json:"force"`
+}
+
+type ShutdownResponse struct {
+	Stopped bool `json:"stopped"`
+}
+
+// ErrorBody is the JSON body of every failed request.
+type ErrorBody struct {
+	Error *Error `json:"error"`
+}
 
 // Error is a request failure. Running out of slots is a normal result, not an Error.
 type Error struct {
