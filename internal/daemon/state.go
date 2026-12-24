@@ -1,0 +1,106 @@
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+const (
+	stateFile = "daemon.json"
+	lockName  = "daemon.lock"
+	logFile   = "pacer.log"
+)
+
+// state is the content of daemon.json: how to reach the daemon.
+type state struct {
+	PID        int    `json:"pid"`
+	Port       int    `json:"port"`
+	Token      string `json:"token"`
+	Version    string `json:"version"`
+	APIVersion int    `json:"api_version"`
+}
+
+func (s state) url(path string) string { return fmt.Sprintf("http://127.0.0.1:%d%s", s.Port, path) }
+
+func readState(dir string) (state, error) {
+	var s state
+	b, err := os.ReadFile(filepath.Join(dir, stateFile))
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal(b, &s)
+}
+
+// writeState replaces daemon.json in one step, so readers never see half of it.
+func writeState(dir string, s state) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, stateFile+".*") // mode 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // fails harmlessly after the rename
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return retryBriefly(func() error { return os.Rename(f.Name(), filepath.Join(dir, stateFile)) })
+}
+
+func removeState(dir string) error {
+	err := retryBriefly(func() error { return os.Remove(filepath.Join(dir, stateFile)) })
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// retryBriefly covers Windows, which refuses to replace or remove a file while
+// a client is reading it.
+func retryBriefly(f func() error) (err error) {
+	for range 50 {
+		if err = f(); err == nil || errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
+}
+
+// acquireLock returns a nil release if another process holds the lock. The
+// operating system drops the lock when its holder dies, however it dies.
+func acquireLock(dir string) (release func(), err error) {
+	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := tryLock(f)
+	if !ok {
+		f.Close()
+		return nil, err
+	}
+	return func() { unlock(f); f.Close() }, nil
+}
+
+// locked reports whether a daemon holds the lock. It creates nothing. It holds
+// the lock for an instant itself, so a daemon starting right then gives up;
+// clients start another.
+func locked(dir string) bool {
+	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	ok, err := tryLock(f)
+	if ok {
+		unlock(f)
+	}
+	return !ok && err == nil
+}
