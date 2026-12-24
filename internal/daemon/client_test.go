@@ -445,3 +445,21 @@ func TestLockTestsDoNotLookLikeADaemon(t *testing.T) {
 		t.Errorf("%d of 4800 tests saw a daemon that does not exist", n)
 	}
 }
+
+// A sandboxed agent may read the state directory but not write to it.
+func TestLockTestNeedsOnlyReadAccess(t *testing.T) {
+	dir := t.TempDir()
+	release, err := acquireLock(dir)
+	if release == nil {
+		t.Fatal(err)
+	}
+	defer release()
+	path := filepath.Join(dir, lockName)
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0o600) // or Windows cannot delete it
+	if !locked(dir) {
+		t.Error("the daemon went unnoticed because its lock file is read-only")
+	}
+}
