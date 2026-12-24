@@ -116,7 +116,7 @@ func TestLoadRejectsBadFiles(t *testing.T) {
 }
 
 func TestDir(t *testing.T) {
-	home := t.TempDir()
+	home := filepath.Clean(t.TempDir()) // GOTMPDIR may be spelled with slashes on Windows
 	t.Setenv("PACER_HOME", home)
 	if d, err := Dir(); err != nil || d != home {
 		t.Fatalf("%q %v", d, err)

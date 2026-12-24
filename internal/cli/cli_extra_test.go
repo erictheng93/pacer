@@ -180,6 +180,19 @@ func TestRunSignalDuringAcquireReleases(t *testing.T) {
 	}
 }
 
+func TestRunSignalDuringRefusalHasNothingToRelease(t *testing.T) {
+	var h *harness
+	s := &scripted{}
+	s.onAcquire = func(int) protocol.AcquireResponse {
+		h.signalChan(t) <- os.Interrupt
+		return protocol.AcquireResponse{Throttle: true, RetryAfterMS: 5000}
+	}
+	h = runHarness(t, s)
+	if code := h.run(runArgs("--task x", "exit", "0")...); code != 130 || len(s.released) != 0 {
+		t.Errorf("exit %d, released %v", code, s.released)
+	}
+}
+
 func TestRunReleaseFailureKeepsExitCode(t *testing.T) {
 	h := runHarness(t, &scripted{onAcquire: granted, releaseErr: &daemon.UnavailableError{Message: "gone"}})
 	if code := h.run(runArgs("--task x", "exit", "9")...); code != 9 || !strings.Contains(h.err.String(), "gone") {
@@ -270,11 +283,70 @@ func TestStatusAndListText(t *testing.T) {
 
 func TestDoctorTextShowsOnlyWhatApplies(t *testing.T) {
 	h := newHarness(t, brokerClient{newBroker(t)})
-	if h.run("doctor"); strings.Contains(h.out.String(), "effective_reserve_ram_mb") {
+	if h.run("doctor"); !strings.HasPrefix(h.out.String(), "state dir: "+os.Getenv("PACER_HOME")+"\n") {
+		t.Errorf("no state directory:\n%s", h.out)
+	}
+	if strings.Contains(h.out.String(), "effective_reserve_ram_mb") {
 		t.Errorf("the reserve is not lowered here:\n%s", h.out)
 	}
 	writeConfig(t, `{"nope":1}`)
 	if code := h.run("doctor"); code != 1 || strings.Contains(h.out.String(), "effective config") || !strings.Contains(h.out.String(), "[fail] config") {
 		t.Errorf("exit %d, an invalid file has no effective config:\n%s", code, h.out)
+	}
+}
+
+// The first grant's 1 s TTL means a renewal after a third of a second. The new
+// lease has a longer one, so the old pace must not go on.
+func TestRunRenewsAtThePaceOfTheCurrentLease(t *testing.T) {
+	stop := filepath.Join(t.TempDir(), "stop")
+	s := &scripted{onAcquire: func(n int) protocol.AcquireResponse {
+		r := granted(n)
+		if r.TTLSeconds = 1; n > 1 {
+			r.TTLSeconds = 3600
+			time.AfterFunc(1200*time.Millisecond, func() { os.WriteFile(stop, nil, 0o600) })
+		}
+		return r
+	}}
+	h := runHarness(t, lost{s})
+	if code := h.run(runArgs("--task x", "wait-file", stop)...); code != 7 {
+		t.Fatalf("exit %d: %s", code, h.err)
+	}
+	if n := len(s.acquired); n != 2 { // each renewal of a lost lease acquires again
+		t.Errorf("%d requests, want the first grant and one replacement", n)
+	}
+	if !strings.Contains(h.err.String(), "acquired a new one") {
+		t.Errorf("the user was not told: %q", h.err)
+	}
+}
+
+// lostForGood cannot get a new lease either.
+type lostForGood struct {
+	lost
+	calls int
+}
+
+func (l *lostForGood) Acquire(ctx context.Context, r protocol.AcquireRequest) (protocol.AcquireResponse, error) {
+	if l.calls++; l.calls > 1 {
+		return protocol.AcquireResponse{}, &daemon.UnavailableError{Message: "daemon is down"}
+	}
+	return l.lost.Acquire(ctx, r)
+}
+
+func TestRunSurvivesFailedReacquire(t *testing.T) {
+	h := runHarness(t, &lostForGood{lost: lost{&scripted{onAcquire: granted}}})
+	h.app.heartbeat = 20 * time.Millisecond
+	stop := filepath.Join(t.TempDir(), "stop")
+	done := h.start(runArgs("--task x", "wait-file", stop))
+	waitFor(t, "a warning", func() bool { return strings.Contains(h.err.String(), "daemon is down") })
+	os.WriteFile(stop, nil, 0o600)
+	if code := result(t, done); code != 7 {
+		t.Errorf("exit %d, want the command's 7", code)
+	}
+}
+
+func TestStatusShowsTheDaemon(t *testing.T) {
+	h := newHarness(t, &scripted{status: protocol.Status{Version: "9.8.7", UptimeSeconds: 42}})
+	if h.run("status"); !strings.Contains(h.out.String(), "9.8.7, up 42 s") {
+		t.Errorf("%s", h.out)
 	}
 }

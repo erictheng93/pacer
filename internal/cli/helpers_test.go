@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -107,8 +108,8 @@ type harness struct {
 
 func newHarness(t *testing.T, c client) *harness {
 	t.Helper()
-	t.Setenv("PACER_HOME", t.TempDir())
-	t.Setenv("PACER_LEASE_ID", "") // the tests may themselves run under pacer run
+	t.Setenv("PACER_HOME", filepath.Clean(t.TempDir())) // GOTMPDIR may be spelled with slashes on Windows
+	t.Setenv("PACER_LEASE_ID", "")                      // the tests may themselves run under pacer run
 	t.Setenv("PACER_TASK_TYPE", "")
 	h := &harness{out: &syncBuffer{}, err: &syncBuffer{}, signals: make(chan chan<- os.Signal, 1)}
 	h.app = newApp(strings.NewReader(""), h.out, h.err, "1.2.3")
