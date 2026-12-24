@@ -1,0 +1,31 @@
+# Pushing a version tag publishes a release. Its notes are the tag's message.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }} # keeps the annotated tag, which holds the notes
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false # a release must not depend on what another run cached
+      - run: go test ./...
+      - run: make build-all VERSION="$GITHUB_REF_NAME"
+      - run: ./dist/pacer-linux-amd64 version | grep -Fx "pacer $GITHUB_REF_NAME"
+      - run: cd dist && sha256sum pacer-* > SHA256SUMS
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/pacer-*
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "pacer $GITHUB_REF_NAME" --notes-from-tag

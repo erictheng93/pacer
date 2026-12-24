@@ -65,4 +65,4 @@ pacer run --task cpu_heavy --count 8 --allow-partial -- sh -c 'make -j"$PACER_GR
 
 此時以並發數 1 執行，並告知使用者原因。可建議使用者執行 `pacer doctor`；在沙箱中，可能需要先在沙箱外執行一次任一 pacer 命令來啟動 Daemon。
 
-`pacer run` 的 `125` 包含「pacer 失敗」與「超過容量」，請看 stderr 訊息分辨。`124` 是等待額度逾時，不是 pacer 故障。
+`pacer run` 的 `125` 包含「pacer 失敗」與「超過容量」，請看 stderr 訊息分辨。`124` 是等待額度逾時，不是 pacer 故障：把 `--count` 與命令的並發數一起減半再試，直到 1；仍拿不到就告知使用者。若 shell 把 Exit Code 都變成 `1`（例如 `powershell -Command`），請依 stderr 訊息判斷。

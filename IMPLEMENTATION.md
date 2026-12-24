@@ -307,6 +307,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 - 工作目錄設為狀態目錄，避免占用專案資料夾。
 - Unix 使用 `Setsid`。
 - Windows 使用 `DETACHED_PROCESS`、`CREATE_NEW_PROCESS_GROUP` 與 `CREATE_BREAKAWAY_FROM_JOB`；若 Job Object 禁止脫離，去除最後一個旗標後重試。後者可能隨父行程一起結束，下次呼叫時會重新啟動。
+- Daemon 已在執行時，client 只需要讀取狀態目錄，因此唯讀沙箱內仍可使用。
 - Agent 沙箱可能禁止背景行程或 localhost 連線。此時回傳 Exit Code 4，並提示使用者在沙箱外先執行任一 pacer 命令；`doctor` 負責檢查此情況。
 
 ### 6.4 結束與版本

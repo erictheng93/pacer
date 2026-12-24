@@ -89,11 +89,12 @@ func acquireLock(dir string) (release func(), err error) {
 	return func() { unlock(f); f.Close() }, nil
 }
 
-// locked reports whether a daemon holds the lock. It creates nothing. Its
+// locked reports whether a daemon holds the lock. It creates nothing
+// and only reads, as a sandbox may forbid more. Its
 // own lock is shared, so clients never take each other for a daemon. A daemon
 // starting at that instant gives up, and clients start another.
 func locked(dir string) bool {
-	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR, 0)
+	f, err := os.Open(filepath.Join(dir, lockName))
 	if err != nil {
 		return false
 	}
