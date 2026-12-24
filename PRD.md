@@ -43,7 +43,7 @@ pacer 是跨平台、單一執行檔的**本機 AI 資源仲介器（Local Resou
 
 ## 5. 功能需求
 
-P0 為 MVP 必要項目，P1 為 MVP 之後的項目。
+P0 為 MVP 必要項目，P1 為 MVP 之後的項目，「暫緩」為出現實際需求才做的項目。
 
 | 編號 | 優先級 | 功能 | 需求 |
 |---|---|---|---|
@@ -55,8 +55,8 @@ P0 為 MVP 必要項目，P1 為 MVP 之後的項目。
 | F6 | P0 | 受管執行 | `pacer run -- <command>` 自動申請租約、執行命令、定期續租，並在結束時釋放 |
 | F7 | P0 | 設定與診斷 | 支援設定檔，以及 `status`、`doctor`、`stop`、`lease list` |
 | F8 | P0 | Agent 規則範本 | 提供 `AGENTS.md`、`SKILL.md` 與 Claude Code、Codex、Antigravity 的設定範例 |
-| F9 | P1 | 本機 Streamable HTTP | 由 Daemon 提供 MCP HTTP 端點 |
-| F10 | P1 | 其他採集來源 | 評估 GPU 指標與 Netdata；有實際需求時再設計介面 |
+| F9 | 暫緩 | 本機 Streamable HTTP | 由 Daemon 提供 MCP HTTP 端點。需要固定網址與長期 Token，且 Daemon 必須常駐；待有工具只支援 HTTP 時再做 |
+| F10 | 暫緩 | 其他採集來源 | GPU 指標與 Netdata；待有多個 Agent 同時使用 GPU 的需求時再設計 |
 | F11 | P1 | 容器資源限制 | 依 cgroup v2 的 CPU 與記憶體限制計算額度；cgroup v1 只由 `doctor` 警告 |
 
 ### 為什麼需要受管執行
