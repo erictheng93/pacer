@@ -1,0 +1,158 @@
+# pacer
+
+> **Local resource pacing for AI coding agents.**  
+> 給本機 AI 編程智能體用的跨平台「配速員」：採樣硬體餘量、以確定性演算法計算並發額度，並透過短效租約（Lease）避免多個 Agent 同時搶用資源。
+
+**Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI** · **常駐記憶體目標低於 30 MB**
+
+> **開發狀態：規格階段。** 本倉庫目前只有設計文件，以下安裝與使用方式描述 MVP 的預定行為。
+
+---
+
+## 為什麼需要 pacer？
+
+同時執行 Claude Code、Codex、Antigravity，或 GLM / Qwen / DeepSeek 腳本時，讓 LLM 自行根據 CPU / RAM 數值決定並發數，通常會遇到三個問題：
+
+1. **模型判斷不一致**：同一組數據，不同模型開出的 worker 數量可能差一倍以上。
+2. **瞬時抖動誤判**：背景行程剛好飆高 1 秒，AI 就誤以為系統滿載。
+3. **多 Agent 競態超賣（Oversell）**：三個子代理同時查到「還剩 8 GB 記憶體」，各自啟動任務，最後系統卡死或 OOM。
+
+`pacer` 把「採樣 → 平滑 → 計算額度 → 核發租約」集中在同一個本機 Daemon，讓所有 Agent 使用同一套規則。
+
+## 核心特色
+
+- **單一執行檔**：純 Go（`CGO_ENABLED=0`），支援 amd64 與 arm64，不需安裝 Python、Node.js 或 Docker。
+- **平滑採樣與突波保護**：每秒採樣，以 10 秒 EMA 平滑 CPU，並在連續高負載時停止核發。
+- **任務畫像**：內建 `cpu_heavy`、`mem_heavy`、`io_heavy` 與 `agent_spawn`，回傳額度及限制原因。
+- **原子短效租約**：預設 TTL 60 秒，支援續租、釋放與逾時回收。
+- **受管執行**：`pacer run` 自動申請、續租與釋放，適合編譯與測試等長時間命令。
+- **共享 Daemon**：MCP 與 CLI 共用狀態，只監聽 `127.0.0.1`，並以隨機 Token 保護。
+
+> `pacer` 是自願遵守的協調工具，無法限制沒有申請租約的程式，也不會終止行程。
+
+---
+
+## 安裝
+
+需要 Go 1.26 以上。Go 1.21 以上若保留預設的 `GOTOOLCHAIN=auto`，會自動下載所需的工具鏈。
+
+```bash
+git clone https://github.com/YOUR_ORG/pacer.git
+cd pacer
+go build ./cmd/pacer
+```
+
+這會在目前目錄產生 `pacer`（Windows 為 `pacer.exe`）。請將它放入 `PATH`。
+
+倉庫公開後，也可以直接安裝：
+
+```bash
+go install github.com/YOUR_ORG/pacer/cmd/pacer@latest
+```
+
+一次建置六個平台的執行檔（需要 `make`）：
+
+```bash
+make build-all
+```
+
+---
+
+## 快速上手
+
+不需要手動啟動服務，第一次呼叫時會自動在背景啟動 Daemon。
+
+### 1. 執行命令（建議）
+
+```bash
+pacer run --task cpu_heavy --count 4 -- make -j4
+```
+
+`pacer` 會等待 4 個名額、執行命令、定期續租，結束後釋放，並回傳命令本身的 Exit Code。`--count` 應與命令實際使用的並發數一致。預設最多等待 60 秒，可用 `--wait 10m` 調整。
+
+### 2. 手動管理租約
+
+適合需要自行控制 worker 的腳本：
+
+```bash
+# 查詢建議額度；只供參考，不會保留資源
+pacer budget --task cpu_heavy --json
+
+# 申請最多 4 個名額，可能只核發一部分
+pacer lease acquire --task cpu_heavy --count 4 --owner my-agent --json
+
+# 到期前續租，完成後釋放
+pacer lease renew --id <LEASE_ID> --json
+pacer lease release --id <LEASE_ID> --json
+```
+
+`pacer budget --json` 回傳範例：
+
+```json
+{
+  "task_type": "cpu_heavy",
+  "recommended_concurrency": 4,
+  "max_safe_concurrency": 6,
+  "throttle": false,
+  "limiting_factor": "cpu",
+  "retry_after_ms": 0,
+  "active_leases_count": 1,
+  "reason": "cpu: 6.6 of 12.0 cores free; memory: 6963 MB free (after reserves and 1 active lease)"
+}
+```
+
+額度不足時 Exit Code 為 `3`。完整代碼見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#91-exit-code)。
+
+### 3. MCP 模式
+
+在支援 MCP `stdio` 的客戶端設定中加入 `pacer mcp`。以下為常見的 JSON 格式，實際位置與格式依客戶端而定：
+
+```json
+{
+  "mcpServers": {
+    "pacer": {
+      "command": "/absolute/path/to/pacer",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+提供的 Tool：`get_concurrency_budget`、`acquire_lease`、`renew_lease`、`release_lease`。
+
+### 4. 寫入專案規則（`AGENTS.md` / `CLAUDE.md`）
+
+```markdown
+## 並發調度規範（pacer）
+
+啟動平行子代理、多工編譯或大量測試前，必須先取得 pacer 租約：
+
+1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`，且 `<n>` 必須等於命令的並發數。
+2. 啟動子代理時，呼叫 `acquire_lease`，將 `task_type` 設為 `agent_spawn`，並以 `ttl_seconds` 涵蓋預估時間（上限 3600）。沒有 MCP 時改用 `pacer lease acquire`。
+3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試。
+4. 工作完成或失敗後，立即釋放手動申請的租約。
+5. pacer 無法使用時，以並發數 1 執行，並告知使用者。
+```
+
+---
+
+## 診斷與設定
+
+```bash
+pacer status        # 指標、硬煞車狀態與租約摘要
+pacer lease list    # 有效租約
+pacer doctor        # 檢查設定、權限與連線
+pacer stop          # 停止 Daemon；有租約時需加 --force
+```
+
+保留資源、任務成本與預設 TTL 可在 `config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
+
+## 文件
+
+- [PRD.md](./PRD.md)：產品需求與驗收標準
+- [IMPLEMENTATION.md](./IMPLEMENTATION.md)：架構、演算法與介面契約
+- `docs/agents/`：Agent 規則範本與設定範例（隨 MVP 提供）
+
+## 授權
+
+預定採用 MIT License，待確認後加入 `LICENSE`。
