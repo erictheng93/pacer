@@ -136,11 +136,11 @@ type MetricsProvider interface {
 | `cpu_heavy` | 1.0 核 | 512 MB | 無 | 編譯、打包、密集運算 |
 | `mem_heavy` | 1.0 核 | 3072 MB | 4 | 瀏覽器自動化、JVM／Node 記憶體密集測試 |
 | `io_heavy` | 0.5 核 | 512 MB | 6 | 套件安裝、檔案掃描、大量 Git／磁碟讀寫 |
-| `agent_spawn` | 0.5 核 | 1024 MB | 6 | 啟動子代理本身 |
+| `agent_spawn` | 0.5 核 | 256 MB | 6 | 啟動子代理本身 |
 
 `max_concurrency` 是該類型**所有有效租約的合計上限**，不是單次申請的上限；`0` 代表無上限。
 
-> `cpu_heavy` 已用一個 Go 專案校準；**其他三種仍是尚未校準的起始值**。TypeScript、Rust、C++ 等編譯可能更吃記憶體，請實測後在設定檔調高，或改用 `mem_heavy`。
+> `cpu_heavy` 已用一個 Go 專案校準，`agent_spawn` 只量過閒置的子代理；**`mem_heavy` 與 `io_heavy` 仍是尚未校準的起始值**。TypeScript、Rust、C++ 等編譯可能更吃記憶體，請實測後在設定檔調高，或改用 `mem_heavy`。
 
 **`cpu_heavy` 的量測**（pacer 自身，Go 1.26，24 邏輯核心，每種設定各量一次；`N` 為 `go -p N`）。Windows 為整棵行程樹的已認可記憶體峰值，Linux 為容器的匿名記憶體峰值：
 
@@ -155,6 +155,10 @@ type MetricsProvider interface {
 | | 8 | 515 MB | 2.69 |
 
 單一 worker 的峰值為 425–524 MB，之後每增加一個 worker 的增量小得多，因此多個名額時，每名額 512 MB 偏保守。CPU 成本維持 1.0 核，以涵蓋瞬間高峰。
+
+**`agent_spawn` 的量測**（Claude Code 2.1.358，Windows，量一次）：同時執行 3 個只等待的子代理時，主行程的已認可記憶體維持在 328–343 MB，沒有可辨識的增加，因為子代理在同一個行程內執行。256 MB 是為對話內容變長與其執行的小型命令保留的餘裕，並非量測值。
+
+以**獨立行程**執行的 Agent（例如另外啟動 `claude` 或 `codex`）不適用此值：同一次量測中，整個工作階段連同 MCP 伺服器等子行程約 1 GB。這種用法請在設定檔新增自訂類型。
 
 `agent_spawn` 只涵蓋子代理本身；子代理執行編譯或測試時須另外申請租約。
 
@@ -313,6 +317,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 ### 6.4 結束與版本
 
 - 沒有有效租約，且超過 `idle_shutdown_seconds`（預設 1800）沒有請求時自動結束；設為 `0` 則常駐。
+- 每秒檢查 `config.json` 與執行檔的大小及修改時間；有變更時，在沒有有效租約後自動結束，下次呼叫即以新的設定與版本啟動。等待期間 `/v1/health` 的 `restart_pending` 為 `true`，`doctor` 會警告。
 - `pacer stop` 遇到有效租約時拒絕，除非指定 `--force`。
 - `api_version` 為整數，不相容變更時加一。`/v1/health` 與 `/v1/shutdown` 必須跨版本相容。
 - Client 較新且沒有有效租約時，停止舊 Daemon 並重新啟動；仍有租約，或 Client 較舊時，回傳 Exit Code 4 並說明版本差異。
@@ -323,7 +328,7 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 
 | 方法與路徑 | 用途 |
 |---|---|
-| `GET /v1/health` | `service`（固定為 `pacer`）、`version`、`api_version`、`pid`、`uptime_seconds` |
+| `GET /v1/health` | `service`（固定為 `pacer`）、`version`、`api_version`、`pid`、`uptime_seconds`、`restart_pending` |
 | `GET /v1/status` | 指標、硬煞車狀態與租約摘要 |
 | `GET /v1/budget?task_type=cpu_heavy` | 查詢額度 |
 | `GET /v1/leases` | 列出租約 |
@@ -449,6 +454,7 @@ pacer lease release --id <id> [--json]
 pacer lease list    [--json]
 pacer run --task <type> [--count <n>] [--allow-partial] [--owner <name>]
           [--wait <duration>] -- <command> [args...]
+          # 參數中的 __SLOTS__ 會換成實際核發的名額
 pacer status  [--json]
 pacer doctor  [--json]
 pacer stop    [--force] [--json]
@@ -473,18 +479,19 @@ pacer version
 
 Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得**用來表示額度不足，否則參數錯誤會被腳本當成限流而不斷重試。
 
-`doctor` 顯示生效的設定值，並檢查設定檔、權限、連線與容器環境。有任何檢查失敗時回傳 1；只有警告時回傳 0。
+`doctor` 顯示設定檔套用預設值後的內容，並檢查設定檔、權限、連線與容器環境；執行中的 Daemon 尚未套用變更，或版本與 CLI 不同時提出警告。有任何檢查失敗時回傳 1；只有警告時回傳 0。
 
 ### 9.2 `pacer run`
 
 - 預設 `--count 1`、`--wait 60s`、`--owner run-<pid>`。
 - 預設要求**完整核發** `--count`，因為命令的並發數通常已寫死，例如 `make -j4`。指定 `--allow-partial` 時，命令須自行讀取 `PACER_GRANTED_COUNT`。
-- 額度不足時依 `retry_after_ms` 重試，直到 `--wait` 逾時。
+- 命令參數中的 `__SLOTS__` 一律換成核發的名額數。使用它就代表命令能適應較少名額，因此 `--allow-partial` 預設改為開啟，可用 `--allow-partial=false` 關閉。不採用 `{slots}` 之類的寫法，因為 PowerShell 會將大括號視為程式區塊。
+- 額度不足時依 `retry_after_ms` 重試，但間隔最長 1 秒，直到 `--wait` 逾時。5 秒的建議值是給 Agent 的；本機查詢成本很低，不應讓釋放的名額閒置。
 - 直接執行命令，不經過 shell；繼承 stdin、stdout 與 stderr，pacer 訊息只寫入 stderr。
 - 每 `TTL / 3` 續租一次。收到 `lease_not_found` 時重新申請；申請失敗則警告並於下一週期重試，**不終止命令**。
 - 命令結束、收到中斷訊號或啟動失敗時釋放租約。Unix 將 SIGTERM 轉送給子行程；SIGINT 只在 pacer 不屬於終端機前景行程群組時轉送，因為終端機的 Ctrl+C 已直接送達子行程，重複送出會讓許多工具跳過清理；Windows 由主控台傳遞 Ctrl+C，pacer 等待子行程結束。
 - 為子行程設定 `PACER_LEASE_ID`、`PACER_GRANTED_COUNT` 與 `PACER_TASK_TYPE`。
-- 巢狀執行時，若已有 `PACER_LEASE_ID` 且 `PACER_TASK_TYPE` 不是 `agent_spawn`，直接執行命令而不重複申請，避免互相等待。
+- 巢狀執行時，若已有 `PACER_LEASE_ID` 且 `PACER_TASK_TYPE` 不是 `agent_spawn`，直接執行命令而不重複申請，避免互相等待。`--count` 超過外層的 `PACER_GRANTED_COUNT` 時提出警告，`__SLOTS__` 以外層名額為上限；寫死的並發數無法限制。
 
 命令開始後回傳命令的 Exit Code。開始前失敗則使用：
 
@@ -539,9 +546,9 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
     },
     "agent_spawn": {
       "cpu_cores": 0.5,
-      "ram_mb": 1024,
+      "ram_mb": 256,
       "max_concurrency": 6,
-      "description": "開啟獨立的 AI 子代理（Sub-agent）"
+      "description": "開啟 AI 子代理（Sub-agent）"
     }
   }
 }
@@ -557,7 +564,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
   - `0 < cpu_resume_pct < cpu_stop_pct ≤ 100`；次數必須大於 0。
   - `10 ≤ default_lease_ttl_seconds ≤ max_lease_ttl_seconds ≤ 86400`。
   - `ema_window_seconds` 與 `lease_ramp_seconds` 必須大於 0；`idle_shutdown_seconds` 不得為負。
-- Daemon 只在啟動時讀取設定；修改後執行 `pacer stop`，下次呼叫即生效。
+- Daemon 只在啟動時讀取設定；修改後會在沒有有效租約時自動重新啟動（見第 6.4 節）。`pacer mcp` 的類型清單則要重新啟動客戶端才會更新。
 
 採樣間隔與監聽埠刻意不開放設定：前者會連帶改變 EMA 與硬煞車的實際秒數，後者一律由作業系統分配並記錄於 `daemon.json`。
 

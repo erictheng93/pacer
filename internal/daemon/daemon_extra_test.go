@@ -406,3 +406,54 @@ func TestRetryBriefly(t *testing.T) {
 		}
 	}
 }
+
+// An edited config.json takes effect by itself, but never at the cost of a lease.
+func TestChangedConfigRestartsTheDaemon(t *testing.T) {
+	t.Parallel()
+	r := serve(t, `{"idle_shutdown_seconds": 0}`)
+	pending := func() bool {
+		_, b := r.do(t, "GET", "/v1/health", "")
+		return decode[protocol.Health](t, b).RestartPending
+	}
+	if pending() {
+		t.Error("restart pending although nothing changed")
+	}
+	_, b := r.do(t, "POST", "/v1/leases", `{"task_type":"cpu_heavy","requested_count":1,"owner":"me"}`)
+	id := *decode[protocol.AcquireResponse](t, b).LeaseID
+	writeFile(t, filepath.Join(r.dir, "config.json"), `{"idle_shutdown_seconds": 60, "reserve": {"cpu_pct": 50}}`)
+	select {
+	case err := <-r.done:
+		t.Fatalf("exited while a lease was active: %v", err)
+	case <-time.After(2500 * time.Millisecond): // the check runs every second
+	}
+	if !pending() {
+		t.Error("the pending restart is not reported")
+	}
+	r.do(t, "DELETE", "/v1/leases/"+id, "")
+	r.exited(t, 4*time.Second)
+
+	// The next call simply gets a daemon with the new settings: 5 of 10 cores.
+	got, err := NewClient(r.dir, "test").Budget(ctxT(t), "cpu_heavy")
+	if err != nil || got.MaxSafeConcurrency != 5 {
+		t.Errorf("budget after the restart: %+v, %v", got, err)
+	}
+}
+
+func TestFingerprint(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	seen := map[string]bool{fingerprint(path): true}
+	for _, change := range []func(){
+		func() { writeFile(t, path, "{}") },
+		func() { writeFile(t, path, "{ }") },
+		func() { os.Chtimes(path, time.Time{}, time.Now().Add(-time.Hour)) }, // same size
+	} {
+		change()
+		f := fingerprint(path)
+		if seen[f] || f != fingerprint(path) {
+			t.Errorf("change not noticed, or unstable: %q", f)
+		}
+		seen[f] = true
+	}
+}

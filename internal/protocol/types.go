@@ -26,6 +26,9 @@ type Health struct {
 	APIVersion    int    `json:"api_version"`
 	PID           int    `json:"pid"`
 	UptimeSeconds int    `json:"uptime_seconds"`
+	// RestartPending: config.json or the executable changed since the daemon
+	// started; it restarts once no lease is active.
+	RestartPending bool `json:"restart_pending"`
 }
 
 type RenewRequest struct {

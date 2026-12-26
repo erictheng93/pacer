@@ -36,7 +36,7 @@ func (c brokerClient) Release(_ context.Context, id string) (protocol.ReleaseRes
 func (c brokerClient) List(context.Context) (protocol.LeaseList, error) { return c.b.List(), nil }
 func (c brokerClient) Status(context.Context) (protocol.Status, error)  { return c.b.Status(), nil }
 func (c brokerClient) Health(context.Context) (protocol.Health, error) {
-	return protocol.Health{Service: protocol.ServiceName, Version: "test", APIVersion: protocol.APIVersion, PID: 1}, nil
+	return protocol.Health{Service: protocol.ServiceName, Version: "1.2.3", APIVersion: protocol.APIVersion, PID: 1}, nil
 }
 func (c brokerClient) Stop(context.Context, bool) (protocol.ShutdownResponse, error) {
 	return protocol.ShutdownResponse{Stopped: true}, nil

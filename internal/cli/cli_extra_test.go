@@ -26,11 +26,12 @@ type scripted struct {
 	status     protocol.Status
 	statusErr  error
 	releaseErr error
+	health     protocol.Health
 }
 
 func (s *scripted) Budget(context.Context, string) (protocol.Budget, error) { return s.budget, nil }
 func (s *scripted) Status(context.Context) (protocol.Status, error)         { return s.status, s.statusErr }
-func (s *scripted) Health(context.Context) (protocol.Health, error)         { return protocol.Health{}, nil }
+func (s *scripted) Health(context.Context) (protocol.Health, error)         { return s.health, nil }
 func (s *scripted) List(context.Context) (protocol.LeaseList, error) {
 	return protocol.LeaseList{}, nil
 }
@@ -290,8 +291,8 @@ func TestDoctorTextShowsOnlyWhatApplies(t *testing.T) {
 		t.Errorf("the reserve is not lowered here:\n%s", h.out)
 	}
 	writeConfig(t, `{"nope":1}`)
-	if code := h.run("doctor"); code != 1 || strings.Contains(h.out.String(), "effective config") || !strings.Contains(h.out.String(), "[fail] config") {
-		t.Errorf("exit %d, an invalid file has no effective config:\n%s", code, h.out)
+	if code := h.run("doctor"); code != 1 || strings.Contains(h.out.String(), "with defaults") || !strings.Contains(h.out.String(), "[fail] config") {
+		t.Errorf("exit %d, an invalid file has no settings to show:\n%s", code, h.out)
 	}
 }
 
@@ -348,5 +349,86 @@ func TestStatusShowsTheDaemon(t *testing.T) {
 	h := newHarness(t, &scripted{status: protocol.Status{Version: "9.8.7", UptimeSeconds: 42}})
 	if h.run("status"); !strings.Contains(h.out.String(), "9.8.7, up 42 s") {
 		t.Errorf("%s", h.out)
+	}
+}
+
+// The placeholder lets a command adapt to what was granted, so it must not
+// insist on the full count unless told to.
+func TestRunFillsInTheSlots(t *testing.T) {
+	b := newBroker(t)
+	h := runHarness(t, brokerClient{b})
+	id := take(t, b, "mem_heavy", 2) // leaves 2 of 4
+	if code := h.run(runArgs("--task mem_heavy --count 4", "echo", "-p", "__SLOTS__", "-j__SLOTS__/__SLOTS__")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err)
+	}
+	if got, want := h.out.String(), `args=["-p" "2" "-j2/2"]`; got != want {
+		t.Errorf("stdout %q, want %q", got, want)
+	}
+	if code := h.run(runArgs("--task mem_heavy --count 4 --allow-partial=false --wait 0s", "echo", "__SLOTS__")...); code != 124 {
+		t.Errorf("an explicit --allow-partial=false was ignored: exit %d", code)
+	}
+	b.Release(id)
+}
+
+// A nested run takes no lease, so it can only have what the outer one holds.
+func TestRunNestedCount(t *testing.T) {
+	for _, tc := range []struct {
+		outer, count, want string
+		warns              bool
+	}{
+		{"2", "8", "2", true},
+		{"4", "3", "3", false},
+		{"", "3", "3", false}, // unknown
+	} {
+		h := runHarness(t, nil)
+		t.Setenv("PACER_LEASE_ID", "outer")
+		t.Setenv("PACER_TASK_TYPE", "cpu_heavy")
+		t.Setenv("PACER_GRANTED_COUNT", tc.outer)
+		code := h.run(runArgs("--task cpu_heavy --count "+tc.count, "echo", "__SLOTS__")...)
+		if want := `args=["` + tc.want + `"]`; code != 0 || h.out.String() != want {
+			t.Errorf("%+v: exit %d, stdout %q, want %q", tc, code, h.out, want)
+		}
+		if warned := strings.Contains(h.err.String(), "outer pacer run"); warned != tc.warns {
+			t.Errorf("%+v: stderr %q", tc, h.err)
+		}
+	}
+}
+
+// Asking a local daemon is cheap, and freed slots should not sit idle for 5 s.
+func TestRunRetriesWithinASecond(t *testing.T) {
+	s := &scripted{onAcquire: func(n int) protocol.AcquireResponse {
+		if n == 1 {
+			return protocol.AcquireResponse{Throttle: true, RetryAfterMS: 5000}
+		}
+		return granted(n)
+	}}
+	h := runHarness(t, s)
+	start := time.Now()
+	if code := h.run(runArgs("--task x --wait 10s", "exit", "0")...); code != 0 || time.Since(start) > 3*time.Second {
+		t.Errorf("exit %d after %v", code, time.Since(start))
+	}
+}
+
+// The daemon may run with older settings than the file doctor shows.
+func TestDoctorWarnsAboutAnOutdatedDaemon(t *testing.T) {
+	for _, tc := range []struct {
+		health protocol.Health
+		want   string // "" means no warning
+	}{
+		{protocol.Health{Version: "1.2.3"}, ""},
+		{protocol.Health{Version: "1.2.3", RestartPending: true}, "pacer stop --force"},
+		{protocol.Health{Version: "1.0.0"}, "1.2.3"},
+	} {
+		h := newHarness(t, &scripted{health: tc.health})
+		code := h.run("doctor", "--json")
+		status, message := "", ""
+		for _, c := range oneObject(t, h.out.String())["checks"].([]any) {
+			if c := c.(map[string]any); c["name"] == "daemon" {
+				status, message = c["status"].(string), c["message"].(string)
+			}
+		}
+		if want := map[bool]string{true: "ok", false: "warn"}[tc.want == ""]; code != 0 || status != want || !strings.Contains(message, tc.want) {
+			t.Errorf("%+v: exit %d, %s: %s", tc.health, code, status, message)
+		}
 	}
 }

@@ -111,5 +111,5 @@ args = ["mcp"]
 
 ## 疑難排解
 
-- 可用的 `task_type` 在 `pacer mcp` 啟動時讀自設定檔；修改設定後執行 `pacer stop`，並重新啟動客戶端。
+- 可用的 `task_type` 在 `pacer mcp` 啟動時讀自設定檔；修改設定後須重新啟動客戶端，Daemon 則會自行重新啟動。
 - Tool 回報 pacer 無法使用時，執行 `pacer doctor`。客戶端的沙箱可能禁止啟動背景行程或連線 localhost，請先在沙箱外執行一次 `pacer status`。

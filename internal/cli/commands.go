@@ -32,6 +32,7 @@ const usage = `Usage:
   pacer lease list    [--json]
   pacer run --task <type> [--count <n>] [--allow-partial] [--owner <name>]
             [--wait <duration>] -- <command> [args...]
+            # __SLOTS__ in args becomes the granted count and allows a partial grant
   pacer status  [--json]
   pacer doctor  [--json]
   pacer stop    [--force] [--json]

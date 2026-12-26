@@ -5,7 +5,7 @@
 
 **Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI** · **常駐記憶體目標低於 30 MB**
 
-> **開發狀態：MVP 測試中，尚未正式發行。** 核心、Daemon、CLI 與 MCP 已可使用；內建的任務成本只有 `cpu_heavy` 以 Go 專案校準過，其餘仍是估計值。
+> **開發狀態：早期版本。** 內建的任務成本只有 `cpu_heavy` 以 Go 專案校準過、`agent_spawn` 以閒置的 Claude Code 子代理量過，其餘仍是估計值。
 
 ---
 
@@ -82,10 +82,12 @@ make build-all
 ### 1. 執行命令（建議）
 
 ```bash
-pacer run --task cpu_heavy --count 4 -- make -j4
+pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__
 ```
 
-`pacer` 會等待 4 個名額、執行命令、定期續租，結束後釋放，並回傳命令本身的 Exit Code。`--count` 應與命令實際使用的並發數一致。預設最多等待 60 秒，可用 `--wait 10m` 調整。
+`pacer` 會取得最多 8 個名額，把 `__SLOTS__` 換成實際拿到的數量再執行命令，並定期續租、結束後釋放，回傳命令本身的 Exit Code。一個名額都沒有時，預設最多等待 60 秒，可用 `--wait 10m` 調整。
+
+若命令的並發數寫死（例如 `make -j4`），請讓 `--count` 與它一致；此時要拿滿全部名額才會執行。
 
 ### 2. 手動管理租約
 
@@ -144,10 +146,10 @@ pacer lease release --id <LEASE_ID> --json
 
 啟動平行子代理、多工編譯或大量測試前，必須先取得 pacer 租約：
 
-1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`，且 `<n>` 必須等於命令的並發數。
+1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`。`<n>` 是想要的並發數，命令中的並發數寫成 `__SLOTS__`，pacer 會換成實際拿到的名額，例如 `pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__`。
 2. 啟動子代理時，呼叫 `acquire_lease`，將 `task_type` 設為 `agent_spawn`，並以 `ttl_seconds` 涵蓋預估時間（上限 3600）。沒有 MCP 時改用 `pacer lease acquire`。
 3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試，**不得**在沒有租約時自行開工。
-4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）時，把 `<n>` 與命令的並發數**一起減半**再試，直到 1；仍拿不到就告知使用者。
+4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）代表目前沒有名額：稍後再試或告知使用者，**不得**直接執行命令。若命令無法使用 `__SLOTS__`，則 `<n>` 必須等於命令的並發數，逾時就把兩者一起減半再試。
 5. 工作完成或失敗後，立即釋放手動申請的租約。
 6. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
 ```
@@ -163,7 +165,7 @@ pacer doctor        # 檢查設定、權限與連線
 pacer stop          # 停止 Daemon；有租約時需加 --force
 ```
 
-設定與狀態檔位於 `~/.pacer`。保留資源、任務成本與預設 TTL 可在 `~/.pacer/config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
+設定與狀態檔位於 `~/.pacer`。修改設定或更新執行檔後，Daemon 會在沒有租約時自動重新啟動。保留資源、任務成本與預設 TTL 可在 `~/.pacer/config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
 
 ## 文件
 

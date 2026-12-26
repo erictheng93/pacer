@@ -4,10 +4,10 @@
 
 啟動平行子代理、多工編譯或大量測試前，必須先取得 pacer 租約：
 
-1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`，且 `<n>` 必須等於命令的並發數。
+1. 執行命令時，使用 `pacer run --task <type> --count <n> -- <command>`。`<n>` 是想要的並發數，命令中的並發數寫成 `__SLOTS__`，pacer 會換成實際拿到的名額，例如 `pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__`。
 2. 啟動子代理時，呼叫 `acquire_lease`，將 `task_type` 設為 `agent_spawn`，並以 `ttl_seconds` 涵蓋預估時間（上限 3600）。沒有 MCP 時改用 `pacer lease acquire`。
 3. 啟動數量不得超過 `granted_count`。若為 `0`，至少等待 `retry_after_ms` 毫秒再重試，**不得**在沒有租約時自行開工。
-4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）時，把 `<n>` 與命令的並發數**一起減半**再試，直到 1；仍拿不到就告知使用者。
+4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）代表目前沒有名額：稍後再試或告知使用者，**不得**直接執行命令。若命令無法使用 `__SLOTS__`，則 `<n>` 必須等於命令的並發數，逾時就把兩者一起減半再試。
 5. 工作完成或失敗後，立即釋放手動申請的租約。
 6. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
 

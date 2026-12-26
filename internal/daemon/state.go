@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -104,4 +105,17 @@ func locked(dir string) bool {
 		unlock(f)
 	}
 	return !ok && err == nil
+}
+
+// fingerprint changes when one of the files is edited, replaced, created or removed.
+func fingerprint(paths ...string) string {
+	var s strings.Builder
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&s, "%d bytes at %d;", info.Size(), info.ModTime().UnixNano())
+		} else {
+			s.WriteString("none;")
+		}
+	}
+	return s.String()
 }

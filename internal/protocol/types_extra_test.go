@@ -67,7 +67,7 @@ func TestFieldNamesMatchSpec(t *testing.T) {
 		v    any
 		want string
 	}{
-		{Health{}, "service version api_version pid uptime_seconds"},
+		{Health{}, "service version api_version pid uptime_seconds restart_pending"},
 		{RenewResponse{}, "lease_id granted_count ttl_seconds expires_at"},
 		{ReleaseResponse{}, "lease_id released"},
 		{LeaseList{}, "leases"},
