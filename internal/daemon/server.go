@@ -66,7 +66,14 @@ func Serve(ctx context.Context, o Options) error {
 		slog.Warn("could not truncate the log", "error", err)
 	}
 
-	cfg, err := config.Load(filepath.Join(o.Dir, "config.json"))
+	// Taken before reading the config, so that a change right after is noticed.
+	configPath := filepath.Join(o.Dir, "config.json")
+	sources := []string{configPath}
+	if exe, err := os.Executable(); err == nil {
+		sources = append(sources, exe)
+	}
+	loaded := fingerprint(sources...)
+	cfg, err := config.Load(configPath)
 	if err != nil {
 		return &ConfigError{err}
 	}
@@ -88,7 +95,7 @@ func Serve(ctx context.Context, o Options) error {
 	defer cancel()
 	s := &server{
 		broker: broker.New(cfg, p, time.Now), version: o.Version, host: l.Addr().String(), token: token,
-		started: time.Now(), stop: cancel,
+		started: time.Now(), stop: cancel, sources: sources, loaded: loaded,
 	}
 	if err := s.broker.WarmUp(ctx); err != nil {
 		if ctx.Err() != nil {
@@ -108,9 +115,7 @@ func Serve(ctx context.Context, o Options) error {
 	defer wg.Wait()
 	defer cancel()
 	wg.Go(func() { s.broker.Run(ctx) })
-	if idle := time.Duration(cfg.IdleShutdownSeconds) * time.Second; idle > 0 {
-		wg.Go(func() { s.stopWhenIdle(ctx, idle) })
-	}
+	wg.Go(func() { s.stopWhenIdle(ctx, time.Duration(cfg.IdleShutdownSeconds)*time.Second) })
 
 	// Logged before clients can find the daemon, so whoever reaches it finds the log.
 	slog.Info("daemon started", "pid", os.Getpid(), "port", port, "version", o.Version)
@@ -156,6 +161,9 @@ type server struct {
 	started time.Time
 	stop    func()
 
+	sources []string // the files this daemon was started from
+	loaded  string   // their fingerprint at the time
+
 	// mu makes "no active leases, so close" and "not closing, so grant" single
 	// steps, so no lease is granted once a shutdown has been accepted.
 	mu          sync.Mutex
@@ -173,6 +181,11 @@ func (s *server) close(force bool) bool {
 	return true
 }
 
+// outdated reports whether the config or the executable has changed since.
+func (s *server) outdated() bool { return fingerprint(s.sources...) != s.loaded }
+
+// stopWhenIdle stops an unused daemon after the idle time (0 = never), and an
+// outdated one as soon as no lease is active: the next call starts a fresh one.
 func (s *server) stopWhenIdle(ctx context.Context, idle time.Duration) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
@@ -182,12 +195,19 @@ func (s *server) stopWhenIdle(ctx context.Context, idle time.Duration) {
 			return
 		case <-t.C:
 		}
+		reason := ""
+		if s.outdated() {
+			reason = "config or executable changed"
+		}
 		s.mu.Lock()
-		expired := !s.closing && time.Since(s.lastRequest) >= idle && len(s.broker.List().Leases) == 0
-		s.closing = s.closing || expired
+		if reason == "" && idle > 0 && time.Since(s.lastRequest) >= idle {
+			reason = "idle"
+		}
+		leaving := reason != "" && !s.closing && len(s.broker.List().Leases) == 0
+		s.closing = s.closing || leaving
 		s.mu.Unlock()
-		if expired {
-			slog.Info("shutting down", "reason", "idle")
+		if leaving {
+			slog.Info("shutting down", "reason", reason)
 			s.stop()
 			return
 		}
@@ -331,7 +351,7 @@ func (s *server) health(*http.Request) (int, any) {
 	}
 	return http.StatusOK, protocol.Health{
 		Service: protocol.ServiceName, Version: s.version, APIVersion: apiVersion,
-		PID: os.Getpid(), UptimeSeconds: s.uptime(),
+		PID: os.Getpid(), UptimeSeconds: s.uptime(), RestartPending: s.outdated(),
 	}
 }
 

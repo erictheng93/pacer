@@ -27,6 +27,14 @@ const (
 	runNotFound    = 127
 )
 
+// slotsPlaceholder in the command's arguments becomes the granted count. Unlike
+// braces or percent signs, no shell gives these characters a meaning.
+const slotsPlaceholder = "__SLOTS__"
+
+// maxRetryDelay is shorter than the daemon's hint, which is meant for agents:
+// here asking again is cheap, and freed slots should not sit idle.
+const maxRetryDelay = time.Second
+
 const (
 	releaseTimeout = 5 * time.Second
 	renewTimeout   = 10 * time.Second
@@ -64,7 +72,8 @@ func (a *app) run(args []string) int {
 	owner := f.String("owner", "run-"+strconv.Itoa(os.Getpid()), "")
 	wait := f.Duration("wait", time.Minute, "")
 	// parseFlags reports usage errors as 2; before the command starts run says 125.
-	if _, exit, ok := a.parseFlags(f, args, "task"); !ok {
+	set, exit, ok := a.parseFlags(f, args, "task")
+	if !ok {
 		if exit == exitUsage {
 			return runFailed
 		}
@@ -86,6 +95,9 @@ func (a *app) run(args []string) int {
 		}
 		return a.runError(exit, "run: %v", err)
 	}
+	if slices.ContainsFunc(argv[1:], func(s string) bool { return strings.Contains(s, slotsPlaceholder) }) && !set["allow-partial"] {
+		*allowPartial = true // the command adapts to what it gets
+	}
 	cmd := exec.Command(path, argv[1:]...)
 	cmd.Args[0] = argv[0]
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = a.stdin, a.stdout, a.stderr
@@ -96,6 +108,11 @@ func (a *app) run(args []string) int {
 	// A run inside a run would wait for slots its parent holds. An agent_spawn
 	// lease pays for the agent itself, not for the commands it runs.
 	if os.Getenv("PACER_LEASE_ID") != "" && os.Getenv("PACER_TASK_TYPE") != "agent_spawn" {
+		if outer, err := strconv.Atoi(os.Getenv("PACER_GRANTED_COUNT")); err == nil && *count > outer {
+			a.warn("the outer pacer run holds %d slots, not %d; no more are acquired", outer, *count)
+			*count = outer
+		}
+		fillSlots(cmd, *count)
 		return a.execute(cmd, signals)
 	}
 
@@ -115,6 +132,8 @@ func (a *app) run(args []string) int {
 		"PACER_GRANTED_COUNT="+strconv.Itoa(lease.GrantedCount),
 		"PACER_TASK_TYPE="+lease.TaskType)
 
+	fillSlots(cmd, lease.GrantedCount)
+
 	stop, stopped := make(chan struct{}), make(chan string)
 	go func() { stopped <- a.keepAlive(c, request, *lease, stop) }()
 	// Deferred so that the lease is released however the command ends.
@@ -123,6 +142,12 @@ func (a *app) run(args []string) int {
 		a.releaseLease(c, <-stopped)
 	}()
 	return a.execute(cmd, signals)
+}
+
+func fillSlots(cmd *exec.Cmd, n int) {
+	for i := 1; i < len(cmd.Args); i++ {
+		cmd.Args[i] = strings.ReplaceAll(cmd.Args[i], slotsPlaceholder, strconv.Itoa(n))
+	}
 }
 
 // unrunnable reports whether a command that LookPath rejected does exist.
@@ -179,8 +204,8 @@ func (a *app) waitForLease(c client, request protocol.AcquireRequest, wait time.
 			a.warn("waiting up to %v for slots: %s", wait, lease.Reason)
 		}
 		delay := time.Duration(lease.RetryAfterMS) * time.Millisecond
-		if delay <= 0 {
-			delay = time.Second
+		if delay <= 0 || delay > maxRetryDelay {
+			delay = maxRetryDelay
 		}
 		select {
 		case s := <-signals:

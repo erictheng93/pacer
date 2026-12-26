@@ -23,16 +23,13 @@ pacer 依本機 CPU、RAM、磁碟餘量核發短效租約（lease）。沒有�
 優先使用，它會自動申請、續租、釋放。
 
 ```bash
-pacer run --task cpu_heavy --count 4 -- make -j4
+pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__
 ```
 
-- `--count` 要等於命令實際的並發數。
-- 預設要拿到全部名額才執行，最多等 60 秒；需要更久就加 `--wait 10m`。
-- 可接受較少名額時加 `--allow-partial`，並讓命令讀取 `PACER_GRANTED_COUNT`：
-
-```bash
-pacer run --task cpu_heavy --count 8 --allow-partial -- sh -c 'make -j"$PACER_GRANTED_COUNT"'
-```
+- `--count` 是想要的並發數。pacer 把參數中的 `__SLOTS__` 換成實際拿到的名額，只要有 1 個就會執行。
+- 一個名額都沒有時最多等 60 秒；需要更久就加 `--wait 10m`。
+- 並發數寫死的命令（例如 `make -j4`），`--count` 必須與它相同，並且要拿滿才會執行。
+- 不是用參數設定並發數的命令，加 `--allow-partial` 並讀取環境變數 `PACER_GRANTED_COUNT`。
 
 ## 子代理等無法包裝的工作：租約
 
@@ -65,4 +62,4 @@ pacer run --task cpu_heavy --count 8 --allow-partial -- sh -c 'make -j"$PACER_GR
 
 此時以並發數 1 執行，並告知使用者原因。可建議使用者執行 `pacer doctor`；在沙箱中，可能需要先在沙箱外執行一次任一 pacer 命令來啟動 Daemon。
 
-`pacer run` 的 `125` 包含「pacer 失敗」與「超過容量」，請看 stderr 訊息分辨。`124` 是等待額度逾時，不是 pacer 故障：把 `--count` 與命令的並發數一起減半再試，直到 1；仍拿不到就告知使用者。若 shell 把 Exit Code 都變成 `1`（例如 `powershell -Command`），請依 stderr 訊息判斷。
+`pacer run` 的 `125` 包含「pacer 失敗」與「超過容量」，請看 stderr 訊息分辨。`124` 是等待額度逾時，不是 pacer 故障：稍後再試或告知使用者；沒有使用 `__SLOTS__` 時，把 `--count` 與命令的並發數一起減半再試。若 shell 把 Exit Code 都變成 `1`（例如 `powershell -Command`），請依 stderr 訊息判斷。

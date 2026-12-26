@@ -60,7 +60,15 @@ func (a *app) doctor(args []string) int {
 	if h, err := c.Health(ctx); err != nil {
 		r.add("daemon", statusFail, err.Error()+" (in a sandbox, run any pacer command outside it first)")
 	} else {
-		r.add("daemon", statusOK, fmt.Sprintf("version %s, pid %d, up %d s", h.Version, h.PID, h.UptimeSeconds))
+		status, message := statusOK, fmt.Sprintf("version %s, pid %d, up %d s", h.Version, h.PID, h.UptimeSeconds)
+		if h.RestartPending {
+			status = statusWarn
+			message += "; the config or executable has changed but is not in effect yet: the daemon restarts once no lease is active, or run \"pacer stop --force\""
+		} else if h.Version != a.version {
+			status = statusWarn
+			message += fmt.Sprintf("; this is version %s: run \"pacer stop\" to switch the daemon to it", a.version)
+		}
+		r.add("daemon", status, message)
 		if s, err := c.Status(ctx); err != nil {
 			r.add("status", statusFail, err.Error())
 		} else if r.Config != nil && s.TotalRAMMB > 0 && s.EffectiveReserveRAMMB < cfg.Reserve.RAMMB {
@@ -87,7 +95,7 @@ func (a *app) doctor(args []string) int {
 		a.printf("state dir: %s\n", r.StateDir)
 		if r.Config != nil {
 			b, _ := json.MarshalIndent(r.Config, "", "  ")
-			a.printf("effective config (%s):\n%s\n", r.ConfigPath, b)
+			a.printf("config (%s, with defaults):\n%s\n", r.ConfigPath, b)
 		}
 		if r.EffectiveReserveRAMMB > 0 {
 			a.printf("effective_reserve_ram_mb: %.0f (lower than configured on this machine)\n", r.EffectiveReserveRAMMB)
