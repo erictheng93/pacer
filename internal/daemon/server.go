@@ -97,6 +97,7 @@ func Serve(ctx context.Context, o Options) error {
 		broker: broker.New(cfg, p, time.Now), version: o.Version, host: l.Addr().String(), token: token,
 		started: time.Now(), stop: cancel, sources: sources, loaded: loaded,
 	}
+	s.broker.Record = func(e protocol.Event) { appendHistory(o.Dir, e) }
 	if err := s.broker.WarmUp(ctx); err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -136,6 +137,7 @@ func Serve(ctx context.Context, o Options) error {
 	if err := hs.Shutdown(sctx); err != nil {
 		hs.Close()
 	}
+	s.broker.Close()
 	slog.Info("daemon stopped")
 	return nil
 }

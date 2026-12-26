@@ -20,6 +20,8 @@ type lease struct {
 	key    string // idempotency key, may be empty
 	params params
 	resp   protocol.AcquireResponse
+
+	lowestRAM float64 // least available RAM in MB while held
 }
 
 // params are the normalized request fields that must match for a repeated

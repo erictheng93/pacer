@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/erictheng93/pacer/internal/protocol"
 )
 
 const (
@@ -16,6 +19,9 @@ const (
 	lockName  = "daemon.lock"
 	logFile   = "pacer.log"
 )
+
+// HistoryFile holds one protocol.Event per line.
+const HistoryFile = "history.jsonl"
 
 // state is the content of daemon.json: how to reach the daemon.
 type state struct {
@@ -105,6 +111,22 @@ func locked(dir string) bool {
 		unlock(f)
 	}
 	return !ok && err == nil
+}
+
+// appendHistory opens the file each time, so that the user may delete it.
+// ponytail: it never shrinks, at about 0.5 KB per use; rotate if that matters.
+func appendHistory(dir string, e protocol.Event) {
+	b, err := json.Marshal(e)
+	if err == nil {
+		var f *os.File
+		if f, err = os.OpenFile(filepath.Join(dir, HistoryFile), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			_, err = f.Write(append(b, '\n'))
+			err = errors.Join(err, f.Close())
+		}
+	}
+	if err != nil {
+		slog.Warn("could not record a usage event", "error", err)
+	}
 }
 
 // fingerprint changes when one of the files is edited, replaced, created or removed.

@@ -41,10 +41,12 @@ pacer/
 │   │   ├── broker.go            # 互斥鎖與整體協調
 │   │   ├── sampler.go           # 採樣、EMA、硬煞車
 │   │   ├── estimator.go         # 額度純函式
+│   │   ├── history.go           # 產生使用紀錄事件
 │   │   └── lease.go             # 租約表
 │   ├── cli/
 │   │   ├── commands.go          # 子命令與輸出
 │   │   ├── doctor.go
+│   │   ├── stats.go             # 彙整使用紀錄
 │   │   ├── signal_unix.go
 │   │   ├── signal_windows.go
 │   │   └── run.go               # pacer run
@@ -52,7 +54,7 @@ pacer/
 │   ├── daemon/
 │   │   ├── server.go
 │   │   ├── client.go            # 連線與自動啟動
-│   │   ├── state.go             # daemon.json
+│   │   ├── state.go             # daemon.json 與 history.jsonl
 │   │   ├── lock_unix.go
 │   │   ├── lock_windows.go
 │   │   ├── spawn_unix.go
@@ -291,6 +293,7 @@ RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用
 | `daemon.json` | `pid`、`port`、`token`、`version`、`api_version` |
 | `daemon.lock` | Daemon 存活期間持有的作業系統檔案鎖 |
 | `pacer.log` | 生命週期與錯誤日誌，每次啟動時清空；不得記錄 Token |
+| `history.jsonl` | 使用紀錄，跨重啟保留（見第 6.5 節） |
 
 Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只影響唯讀屬性，因此 Windows 依賴使用者家目錄繼承的 ACL；`PACER_HOME` 位於使用者家目錄外時，`doctor` 必須提出警告。
 
@@ -321,6 +324,26 @@ Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只�
 - `pacer stop` 遇到有效租約時拒絕，除非指定 `--force`。
 - `api_version` 為整數，不相容變更時加一。`/v1/health` 與 `/v1/shutdown` 必須跨版本相容。
 - Client 較新且沒有有效租約時，停止舊 Daemon 並重新啟動；仍有租約，或 Client 較舊時，回傳 Exit Code 4 並說明版本差異。
+
+### 6.5 使用紀錄
+
+Daemon 將每個事件以一行 JSON 附加到 `history.jsonl`，檔案權限 `0600`。由 Daemon 而非 CLI 寫入，因為沙箱內的 CLI 可能無法寫入狀態目錄。
+
+| `event` | 時機 | 主要欄位 |
+|---|---|---|
+| `granted` | 核發當下，每個租約一筆 | `requested_count`、`granted_count`、`waited_seconds`；名額減少時有 `limiting_factor` |
+| `ended` | 租約結束 | `held_seconds`；`end` 為 `released`、`expired` 或 `daemon_stopped` |
+| `gave_up` | 被拒後 60 秒內沒有再申請 | `waited_seconds`、`limiting_factor` |
+
+- 每筆都有 `time`（UTC）、`task_type`、`owner` 與 `avail_ram_mb`；`ended` 的 `avail_ram_mb` 為租約期間的最低值。`gave_up` 的 `time` 是最後一次被拒的時間。
+- 不記錄命令內容與 `lease_id`。
+- 相同 `owner` 與 `task_type` 的連續被拒合併為一次等待，因此每秒重試不會重複計數。
+- 核發時立即寫入，Daemon 被強制終止時仍保有使用次數，只會缺少 `ended`。
+- 寫入失敗只記錄警告，不得影響核發。
+- 重送相同 `idempotency_key`、查詢額度，以及不申請租約的巢狀 `pacer run` 都不計入。
+- 檔案不會自動縮減，每次使用約 0.5 KB；使用者可隨時刪除。
+
+`pacer stats` 直接讀取檔案，不需要 Daemon。`total_uses`、`first_used` 與 `last_used` 涵蓋全部紀錄，其餘欄位只涵蓋最近 `--days` 個本地日曆日（含今天，預設 30）。無法解析的行略過並計入 `unreadable_lines`。
 
 ## 7. HTTP API
 
@@ -456,6 +479,7 @@ pacer run --task <type> [--count <n>] [--allow-partial] [--owner <name>]
           [--wait <duration>] -- <command> [args...]
           # 參數中的 __SLOTS__ 會換成實際核發的名額
 pacer status  [--json]
+pacer stats   [--days <n>] [--json]
 pacer doctor  [--json]
 pacer stop    [--force] [--json]
 pacer mcp

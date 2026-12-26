@@ -457,3 +457,34 @@ func TestFingerprint(t *testing.T) {
 		seen[f] = true
 	}
 }
+
+// The history survives restarts, unlike the log, and stays private.
+func TestHistoryFile(t *testing.T) {
+	t.Parallel()
+	r := serve(t, "")
+	path := filepath.Join(r.dir, HistoryFile)
+	writeFile(t, path, "earlier\n")
+	r.do(t, "POST", "/v1/leases", `{"task_type":"cpu_heavy","requested_count":2,"owner":"me"}`)
+	b, _ := os.ReadFile(path)
+	if lines := strings.Split(string(b), "\n"); len(lines) != 3 || lines[0] != "earlier" || !strings.Contains(lines[1], `"event":"granted"`) {
+		t.Fatalf("after a grant: %q", b)
+	}
+	r.do(t, "POST", "/v1/shutdown", `{"force":true}`)
+	r.exited(t, 4*time.Second)
+	b, _ = os.ReadFile(path)
+	if !strings.Contains(string(b), `"end":"daemon_stopped"`) || strings.Contains(string(b), r.st.Token) {
+		t.Errorf("after a forced stop: %q", b)
+	}
+}
+
+// Losing the history must not cost anyone their slots.
+func TestUnwritableHistoryDoesNotStopGrants(t *testing.T) {
+	t.Parallel()
+	r := serve(t, "")
+	if err := os.Mkdir(filepath.Join(r.dir, HistoryFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code, b := r.do(t, "POST", "/v1/leases", `{"task_type":"cpu_heavy","requested_count":1,"owner":"me"}`); code != 200 {
+		t.Errorf("%d %s", code, b)
+	}
+}
