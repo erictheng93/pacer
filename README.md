@@ -161,11 +161,32 @@ pacer lease release --id <LEASE_ID> --json
 ```bash
 pacer status        # 指標、硬煞車狀態與租約摘要
 pacer lease list    # 有效租約
+pacer stats         # 使用次數、時間與被限流的比例；可加 --days 7
 pacer doctor        # 檢查設定、權限與連線
 pacer stop          # 停止 Daemon；有租約時需加 --force
 ```
 
 設定與狀態檔位於 `~/.pacer`。修改設定或更新執行檔後，Daemon 會在沒有租約時自動重新啟動。保留資源、任務成本與預設 TTL 可在 `~/.pacer/config.json` 調整，欄位見 [IMPLEMENTATION.md](./IMPLEMENTATION.md#10-設定檔)。內建的任務成本只是起始值，建議依專案實際用量校準。
+
+### 在沙箱中使用
+
+Codex 等 Agent 的沙箱可能無法啟動 Daemon，但可以使用已在執行的 Daemon。請先在一般終端機執行一次 `pacer status`。
+
+Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次。若不想重複操作，可在 `~/.pacer/config.json` 設為常駐：
+
+```json
+{"idle_shutdown_seconds": 0}
+```
+
+重新開機、修改設定或更新 pacer 之後，仍需在沙箱外執行一次。
+
+### 確認 pacer 是否有效
+
+1. **有被使用嗎？** pacer 看不到沒有申請租約的命令。`python scripts/adoption.py` 會讀取本機的 Claude Code 紀錄，估算編譯與測試命令中有多少使用了 pacer。
+2. **有發揮作用嗎？** `pacer stats` 的 `limited` 是名額被減少或需要等待的次數。長期為 0 代表這台電腦可能不需要 pacer。
+3. **代價是否合理？** `gave up waiting` 比例偏高，代表任務成本估得太高或保留量太大；`never released` 偏高，代表 Agent 沒有依規則釋放租約。
+
+使用紀錄存在 `~/.pacer/history.jsonl`，只留在本機，不含命令內容，可隨時刪除。
 
 ## 文件
 

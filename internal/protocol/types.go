@@ -145,3 +145,29 @@ type Status struct {
 	CPUBrakeActive        bool    `json:"cpu_brake_active"`
 	ActiveLeasesCount     int     `json:"active_leases_count"`
 }
+
+// Events of the usage history.
+const (
+	EventGranted = "granted"
+	EventEnded   = "ended"
+	EventGaveUp  = "gave_up" // refused, and did not ask again
+
+	EndReleased      = "released"
+	EndExpired       = "expired"
+	EndDaemonStopped = "daemon_stopped"
+)
+
+// Event is one line of history.jsonl. It never holds the command or a lease ID.
+type Event struct {
+	Time           time.Time      `json:"time"`
+	Event          string         `json:"event"`
+	TaskType       string         `json:"task_type"`
+	Owner          string         `json:"owner"`
+	RequestedCount int            `json:"requested_count"`
+	GrantedCount   int            `json:"granted_count"`
+	WaitedSeconds  float64        `json:"waited_seconds"`            // granted, gave_up: since the first refusal
+	LimitingFactor LimitingFactor `json:"limiting_factor,omitempty"` // of a smaller grant or a refusal
+	HeldSeconds    float64        `json:"held_seconds,omitempty"`    // ended
+	End            string         `json:"end,omitempty"`             // ended: how
+	AvailRAMMB     float64        `json:"avail_ram_mb"`              // now; for ended, the lowest while held
+}

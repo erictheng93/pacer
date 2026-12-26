@@ -34,6 +34,7 @@ const usage = `Usage:
             [--wait <duration>] -- <command> [args...]
             # __SLOTS__ in args becomes the granted count and allows a partial grant
   pacer status  [--json]
+  pacer stats   [--days <n>] [--json]
   pacer doctor  [--json]
   pacer stop    [--force] [--json]
   pacer mcp
@@ -109,6 +110,8 @@ func (a *app) main(args []string) int {
 		return a.run(args[1:])
 	case "status":
 		return a.status(args[1:])
+	case "stats":
+		return a.stats(args[1:])
 	case "doctor":
 		return a.doctor(args[1:])
 	case "stop":

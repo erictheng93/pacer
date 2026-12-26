@@ -58,6 +58,7 @@ P0 為 MVP 必要項目，P1 為 MVP 之後的項目，「暫緩」為出現實�
 | F9 | 暫緩 | 本機 Streamable HTTP | 由 Daemon 提供 MCP HTTP 端點。需要固定網址與長期 Token，且 Daemon 必須常駐；待有工具只支援 HTTP 時再做 |
 | F10 | 暫緩 | 其他採集來源 | GPU 指標與 Netdata；待有多個 Agent 同時使用 GPU 的需求時再設計 |
 | F11 | P1 | 容器資源限制 | 依 cgroup v2 的 CPU 與記憶體限制計算額度；cgroup v1 只由 `doctor` 警告 |
+| F12 | P1 | 使用紀錄 | 在本機記錄每次核發、結束與放棄等待，不含命令內容；`pacer stats` 彙整使用次數、時間、限流與逾時比例 |
 
 ### 為什麼需要受管執行
 

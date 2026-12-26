@@ -37,13 +37,17 @@ type Broker struct {
 	provider provider.MetricsProvider
 	now      func() time.Time
 
+	// Record, if set before use, gets every usage event. It runs under mu.
+	Record func(protocol.Event)
+
 	mu      sync.Mutex
 	sampler sampler
 	leases  map[string]*lease
+	waits   map[waitKey]wait
 }
 
 func New(cfg config.Config, p provider.MetricsProvider, now func() time.Time) *Broker {
-	return &Broker{cfg: cfg, provider: p, now: now, sampler: sampler{cfg: cfg}, leases: map[string]*lease{}}
+	return &Broker{cfg: cfg, provider: p, now: now, sampler: sampler{cfg: cfg}, leases: map[string]*lease{}, waits: map[waitKey]wait{}}
 }
 
 // WarmUp collects the initial samples. No slots are granted until it succeeds.
@@ -105,6 +109,9 @@ func (b *Broker) sample(ctx context.Context) {
 	if err == nil {
 		b.mu.Lock()
 		ok := b.sampler.observe(s)
+		for _, l := range b.leases {
+			l.lowestRAM = min(l.lowestRAM, s.AvailRAMMB)
+		}
 		b.mu.Unlock()
 		if ok {
 			return
@@ -116,13 +123,15 @@ func (b *Broker) sample(ctx context.Context) {
 	}
 }
 
-// purge drops expired leases. Callers hold b.mu.
+// purge drops expired leases and waits. Callers hold b.mu.
 func (b *Broker) purge(now time.Time) {
 	for id, l := range b.leases {
 		if !now.Before(l.expiresAt) {
 			delete(b.leases, id)
+			b.recordEnd(l.expiresAt, l, protocol.EndExpired)
 		}
 	}
+	b.recordGivenUp(now)
 }
 
 // active returns unexpired leases, oldest first. Callers hold b.mu.
@@ -280,6 +289,7 @@ func (b *Broker) Acquire(r protocol.AcquireRequest) (protocol.AcquireResponse, e
 		resp.Throttle = true
 		resp.RetryAfterMS = retryAfterMS
 		resp.Reason = b.reason(e, m, want.taskType, len(leases))
+		b.recordRefusal(now, want, e.factor)
 		return resp, nil
 	}
 
@@ -289,10 +299,13 @@ func (b *Broker) Acquire(r protocol.AcquireRequest) (protocol.AcquireResponse, e
 	resp.GrantedCount = min(want.count, e.maxSafe)
 	resp.Partial = resp.GrantedCount < want.count
 	resp.Reason = fmt.Sprintf("granted %d of %d requested", resp.GrantedCount, want.count)
-	b.leases[id] = &lease{
+	l := &lease{
 		id: id, owner: want.owner, taskType: want.taskType, count: resp.GrantedCount, ttl: want.ttl,
 		createdAt: now, expiresAt: exp, key: r.IdempotencyKey, params: want, resp: resp,
+		lowestRAM: b.sampler.latest.AvailRAMMB,
 	}
+	b.leases[id] = l
+	b.recordGrant(l, e.factor)
 	return resp, nil
 }
 
@@ -322,9 +335,13 @@ func (b *Broker) Renew(id string, ttl *int) (protocol.RenewResponse, error) {
 func (b *Broker) Release(id string) protocol.ReleaseResponse {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.purge(b.now())
-	_, ok := b.leases[id]
-	delete(b.leases, id)
+	now := b.now()
+	b.purge(now)
+	l, ok := b.leases[id]
+	if ok {
+		delete(b.leases, id)
+		b.recordEnd(now, l, protocol.EndReleased)
+	}
 	return protocol.ReleaseResponse{LeaseID: id, Released: ok}
 }
 

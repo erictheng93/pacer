@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/erictheng93/pacer/internal/config"
+	"github.com/erictheng93/pacer/internal/daemon"
+	"github.com/erictheng93/pacer/internal/protocol"
+)
+
+type dayStats struct {
+	Date    string `json:"date"`
+	Uses    int    `json:"uses"`
+	Limited int    `json:"limited"`
+	GaveUp  int    `json:"gave_up"`
+}
+
+// stats counts granted leases as uses. Only the first three fields cover all
+// time; the others cover the last Days calendar days, today included.
+type stats struct {
+	TotalUses int        `json:"total_uses"`
+	FirstUsed *time.Time `json:"first_used"`
+	LastUsed  *time.Time `json:"last_used"`
+
+	Days               int            `json:"days"`
+	Uses               int            `json:"uses"`
+	Limited            int            `json:"limited"` // reduced, waited or both
+	Reduced            int            `json:"reduced"`
+	Waited             int            `json:"waited"`
+	AverageWaitSeconds float64        `json:"average_wait_seconds"` // of those that waited
+	LongestWaitSeconds float64        `json:"longest_wait_seconds"`
+	GaveUp             int            `json:"gave_up"`
+	GaveUpPct          float64        `json:"gave_up_pct"` // of uses and gave_up together
+	Expired            int            `json:"expired"`     // leases nobody released
+	HeldHours          float64        `json:"held_hours"`
+	LowestAvailRAMMB   *float64       `json:"lowest_avail_ram_mb"` // while a lease was held
+	ByDay              []dayStats     `json:"by_day"`              // days with events only
+	ByTask             map[string]int `json:"by_task"`
+	ByOwner            map[string]int `json:"by_owner"`
+	UnreadableLines    int            `json:"unreadable_lines"`
+}
+
+var defaultRunOwner = regexp.MustCompile(`^run-\d+$`)
+
+func (s *stats) add(e protocol.Event, from time.Time, days map[string]*dayStats) {
+	if e.Event == protocol.EventGranted {
+		s.TotalUses++
+		if s.FirstUsed == nil || e.Time.Before(*s.FirstUsed) {
+			s.FirstUsed = &e.Time
+		}
+		if s.LastUsed == nil || e.Time.After(*s.LastUsed) {
+			s.LastUsed = &e.Time
+		}
+	}
+	if e.Time.Before(from) {
+		return
+	}
+	date := e.Time.Local().Format(time.DateOnly)
+	if days[date] == nil && e.Event != protocol.EventEnded {
+		days[date] = &dayStats{Date: date}
+	}
+	switch e.Event {
+	case protocol.EventGranted:
+		s.Uses++
+		days[date].Uses++
+		s.ByTask[e.TaskType]++
+		owner := e.Owner
+		if defaultRunOwner.MatchString(owner) {
+			owner = "pacer run"
+		}
+		s.ByOwner[owner]++
+		reduced, waited := e.GrantedCount < e.RequestedCount, e.WaitedSeconds > 0
+		if reduced {
+			s.Reduced++
+		}
+		if waited {
+			s.Waited++
+			s.AverageWaitSeconds += e.WaitedSeconds // a sum until finish
+			s.LongestWaitSeconds = max(s.LongestWaitSeconds, e.WaitedSeconds)
+		}
+		if reduced || waited {
+			s.Limited++
+			days[date].Limited++
+		}
+	case protocol.EventGaveUp:
+		s.GaveUp++
+		days[date].GaveUp++
+	case protocol.EventEnded:
+		s.HeldHours += e.HeldSeconds / 3600
+		if e.End == protocol.EndExpired {
+			s.Expired++
+		}
+		if s.LowestAvailRAMMB == nil || e.AvailRAMMB < *s.LowestAvailRAMMB {
+			s.LowestAvailRAMMB = &e.AvailRAMMB
+		}
+	}
+}
+
+func readStats(path string, days int, now time.Time) (stats, error) {
+	s := stats{Days: days, ByDay: []dayStats{}, ByTask: map[string]int{}, ByOwner: map[string]int{}}
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	defer f.Close()
+	y, m, d := now.Date()
+	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, now.Location())
+	byDay := map[string]*dayStats{}
+	lines := bufio.NewScanner(f)
+	for lines.Scan() {
+		var e protocol.Event
+		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Time.IsZero() {
+			s.UnreadableLines++ // such as one cut short by a crash
+			continue
+		}
+		s.add(e, from, byDay)
+	}
+	if err := lines.Err(); err != nil {
+		return s, err
+	}
+	for _, date := range slices.Sorted(maps.Keys(byDay)) {
+		s.ByDay = append(s.ByDay, *byDay[date])
+	}
+	round := func(x float64) float64 { return math.Round(x*100) / 100 }
+	if s.Waited > 0 {
+		s.AverageWaitSeconds = round(s.AverageWaitSeconds / float64(s.Waited))
+	}
+	if n := s.Uses + s.GaveUp; n > 0 {
+		s.GaveUpPct = round(100 * float64(s.GaveUp) / float64(n))
+	}
+	s.HeldHours = round(s.HeldHours)
+	return s, nil
+}
+
+func (a *app) stats(args []string) int {
+	f := newFlags("stats")
+	days := f.Int("days", 30, "")
+	if _, exit, ok := a.parse(f, args); !ok {
+		return exit
+	}
+	if *days < 1 || *days > 36500 {
+		return a.usageError("stats: --days must be between 1 and 36500")
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return a.failErr(err)
+	}
+	// Read directly, so that it works without a daemon and in a sandbox.
+	s, err := readStats(filepath.Join(dir, daemon.HistoryFile), *days, time.Now())
+	if err != nil {
+		return a.failErr(err)
+	}
+	return a.output(s, exitOK, func() { a.printStats(s) })
+}
+
+func (a *app) printStats(s stats) {
+	if s.UnreadableLines > 0 {
+		a.warn("skipped %d unreadable lines of the history", s.UnreadableLines)
+	}
+	if s.TotalUses == 0 {
+		a.printf("no uses recorded yet\n")
+	} else {
+		at := func(t *time.Time) string { return t.Local().Format("2006-01-02 15:04") }
+		a.printf("all time: %d uses, first %s, last %s\n", s.TotalUses, at(s.FirstUsed), at(s.LastUsed))
+	}
+	if s.Uses+s.GaveUp == 0 {
+		return
+	}
+	a.printf("last %d days: %d uses, slots held for %.1f hours in total\n", s.Days, s.Uses, s.HeldHours)
+	a.printf("  limited:         %d (%d got fewer slots, %d waited; average wait %.1f s, longest %.1f s)\n",
+		s.Limited, s.Reduced, s.Waited, s.AverageWaitSeconds, s.LongestWaitSeconds)
+	a.printf("  gave up waiting: %d (%.1f%% of requests)\n", s.GaveUp, s.GaveUpPct)
+	a.printf("  never released:  %d (expired instead)\n", s.Expired)
+	if s.LowestAvailRAMMB != nil {
+		a.printf("  lowest free RAM: %.0f MB while slots were held\n", *s.LowestAvailRAMMB)
+	}
+	a.printf("by task:  %s\nby owner: %s\n\n", ranking(s.ByTask), ranking(s.ByOwner))
+	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "DATE\tUSES\tLIMITED\tGAVE UP")
+	for _, d := range s.ByDay {
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", d.Date, d.Uses, d.Limited, d.GaveUp)
+	}
+	w.Flush()
+}
+
+// ranking lists the counts, highest first.
+func ranking(counts map[string]int) string {
+	names := slices.Sorted(maps.Keys(counts))
+	slices.SortStableFunc(names, func(x, y string) int { return counts[y] - counts[x] })
+	for i, name := range names {
+		names[i] = fmt.Sprintf("%s %d", name, counts[name])
+	}
+	return strings.Join(names, ", ")
+}
