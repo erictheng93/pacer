@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pacer",
+            "args": [
+              "hook",
+              "--agent",
+              "claude-code"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

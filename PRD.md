@@ -45,7 +45,7 @@ pacer 是跨平台、單一執行檔的**本機 AI 資源仲介器（Local Resou
 
 P0 為 MVP 必要項目，P1 為 MVP 之後的項目，「暫緩」為出現實際需求才做的項目。
 
-目前進度：F1–F8、F11、F12 與 F13 已完成；F9 與 F10 暫緩。
+目前進度：F1–F8、F11、F12、F13 與 F14 已完成；F9 與 F10 暫緩。
 
 | 編號 | 優先級 | 功能 | 需求 |
 |---|---|---|---|
@@ -62,6 +62,7 @@ P0 為 MVP 必要項目，P1 為 MVP 之後的項目，「暫緩」為出現實�
 | F11 | P1 | 容器資源限制 | 依 cgroup v2 的 CPU 與記憶體限制計算額度；cgroup v1 只由 `doctor` 警告 |
 | F12 | P1 | 使用紀錄 | 在本機記錄每次核發、結束與放棄等待，不含命令內容；`pacer stats` 彙整使用次數、時間、限流與逾時比例 |
 | F13 | P1 | 強制執行 | `pacer hook` 供 Agent 的執行前 hook 呼叫，擋下未透過 pacer 的編譯與測試並提示正確寫法；pacer 無法使用時放行；記錄結果但不含命令內容 |
+| F14 | P1 | Plugin | 將 hook 與 skill 打包，供 Claude Code、Codex、Antigravity 與 Kimi Code 安裝；GLM 與 DeepSeek 透過 Claude Code 使用 |
 
 ### 為什麼需要受管執行
 
@@ -125,4 +126,4 @@ Agent 執行長時間的阻塞命令時，通常無法同時呼叫續租工具�
 | A9 | 通過 | 在 Windows 上實際使用 Claude Code（MCP `stdio`）與 Codex（CLI） |
 | A10 | **部分完成** | 只量測過一台 Windows：閒置 5 分鐘後記憶體 12.3 MB，額度查詢 P99 0.57 ms。macOS 與 Linux 實機尚未量測 |
 
-尚未驗證：系統休眠後恢復、Windows 主控台的實際 Ctrl+C，以及 `mem_heavy` 與 `io_heavy` 的任務成本。`pacer hook` 只在 Claude Code 實際驗證過。
+尚未驗證：系統休眠後恢復、Windows 主控台的實際 Ctrl+C，以及 `mem_heavy` 與 `io_heavy` 的任務成本。plugin 的擋下與改正流程已在 Claude Code、Codex CLI 與 Antigravity CLI 實測（皆為 Windows）；Kimi Code、Antigravity 桌面版與 IDE 尚未實測。

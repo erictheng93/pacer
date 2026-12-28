@@ -1,0 +1,24 @@
+{
+  "name": "pacer",
+  "version": "0.4.0",
+  "description": "Limits the builds, tests and type checks of AI coding agents to what this computer can take. Needs the pacer program, v0.4.0 or later, in PATH.",
+  "author": {
+    "name": "erictheng93"
+  },
+  "homepage": "https://github.com/erictheng93/pacer",
+  "license": "MIT",
+  "keywords": [
+    "concurrency",
+    "resources",
+    "hooks"
+  ],
+  "repository": "https://github.com/erictheng93/pacer",
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json",
+  "interface": {
+    "displayName": "pacer",
+    "shortDescription": "Keep parallel builds and tests within this computer's limits",
+    "developerName": "erictheng93",
+    "category": "Productivity"
+  }
+}

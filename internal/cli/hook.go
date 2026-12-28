@@ -40,18 +40,37 @@ func (a *app) hook(args []string) int {
 		ToolInput struct {
 			Command string `json:"command"`
 		} `json:"tool_input"`
+
+		// Antigravity has names of its own.
+		ConversationID string `json:"conversationId"`
+		ToolCall       *struct {
+			ID   string `json:"id"`
+			Args struct {
+				CommandLine string `json:"CommandLine"`
+			} `json:"args"`
+		} `json:"toolCall"`
 	}
 	b, err := io.ReadAll(a.stdin)
 	if err != nil || json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &in) != nil {
 		return exitOK // such as a tool whose command is not text
 	}
+	pass := func() int { return exitOK }
+	deny := func(reason string) any {
+		return map[string]any{"hookSpecificOutput": map[string]any{
+			"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
+	}
+	if in.ToolCall != nil {
+		in.SessionID, in.ToolUseID, in.ToolInput.Command = in.ConversationID, in.ToolCall.ID, in.ToolCall.Args.CommandLine
+		pass = func() int { return a.emit(struct{}{}, exitOK) } // it takes no output for an error
+		deny = func(reason string) any { return map[string]string{"decision": "deny", "reason": reason} }
+	}
 	outcome, rule, reason := inspectCommand(in.ToolInput.Command)
 	if outcome == "" {
-		return exitOK
+		return pass()
 	}
 	dir, err := config.Dir()
 	if err != nil {
-		return exitOK
+		return pass()
 	}
 	if outcome == protocol.HookBlocked {
 		// Also starts the daemon, which the command could not do in a sandbox.
@@ -71,22 +90,20 @@ func (a *app) hook(args []string) int {
 		a.warn("hook: could not record: %v", err)
 	}
 	if outcome != protocol.HookBlocked {
-		return exitOK
+		return pass()
 	}
-	return a.emit(map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName":            "PreToolUse",
-		"permissionDecision":       "deny",
-		"permissionDecisionReason": denial(rule),
-	}}, exitOK)
+	return a.emit(deny(denial(rule)), exitOK)
 }
 
-// howTo gives the managed form of the commands that take a number of workers.
+// howTo gives the managed form of the commands that take a number of workers,
+// or that need more memory than one slot stands for.
 var howTo = map[string]string{
-	"go":     "--count 4 -- %s -p __SLOTS__ ...",
-	"cargo":  "--count 4 -- %s -j __SLOTS__ ...",
-	"make":   "--count 4 -- %s -j__SLOTS__ ...",
-	"vitest": "--count 4 -- npx %s run --maxWorkers=__SLOTS__ ...",
-	"jest":   "--count 4 -- npx %s --maxWorkers=__SLOTS__ ...",
+	"vue-tsc": "--count 2 -- <the same %s command>", // measured: 1.1 GB with one worker
+	"go":      "--count 4 -- %s -p __SLOTS__ ...",
+	"cargo":   "--count 4 -- %s -j __SLOTS__ ...",
+	"make":    "--count 4 -- %s -j__SLOTS__ ...",
+	"vitest":  "--count 4 -- npx %s run --maxWorkers=__SLOTS__ ...",
+	"jest":    "--count 4 -- npx %s --maxWorkers=__SLOTS__ ...",
 }
 
 func denial(rule string) string {

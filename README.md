@@ -26,12 +26,12 @@
 - **任務畫像**：內建 `cpu_heavy`、`mem_heavy`、`io_heavy` 與 `agent_spawn`，回傳額度及限制原因。
 - **原子短效租約**：預設 TTL 60 秒，支援續租、釋放與逾時回收。
 - **受管執行**：`pacer run` 自動申請、續租與釋放，適合編譯與測試等長時間命令。
-- **強制執行**：`pacer hook` 可接上 Claude Code，擋下忘記使用 pacer 的編譯與測試。
+- **強制執行**：plugin 可接上 Claude Code、Codex、Antigravity CLI 與 Kimi Code，擋下忘記使用 pacer 的編譯與測試。
 - **共享 Daemon**：MCP 與 CLI 共用狀態，只監聽 `127.0.0.1`，並以隨機 Token 保護。
 
 > `pacer` 是協調工具，不會終止行程，也無法限制沒有申請租約的程式。hook 只能擋下 Agent 直接執行、而且認得出來的命令。
 
-**第一次使用？** 請看[使用手冊](./docs/USER_MANUAL.md)，從安裝到把 hook 加進專案，一步一步說明。
+**第一次使用？** 請看[使用手冊](./docs/USER_MANUAL.md)，從安裝程式到加上 plugin，一步一步說明。
 
 ---
 
@@ -192,9 +192,17 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 使用紀錄存在 `~/.pacer/history.jsonl`，只留在本機，不含命令內容，可隨時刪除。
 
-### 用 hook 強制執行
+### 用 plugin 強制執行
 
-`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。設定步驟見[使用手冊](./docs/USER_MANUAL.md)。
+安裝好 pacer 程式後，在 Claude Code 中：
+
+```text
+/plugin install pacer --marketplace erictheng93/pacer
+```
+
+需要 Claude Code 2.1.275 以上。較舊的版本，以及 Codex、Antigravity 與 Kimi Code 的安裝方式，見[使用手冊](./docs/USER_MANUAL.md#步驟-2安裝-plugin)。
+
+`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。plugin 包含這個 hook 與一份使用說明（skill）。
 
 - `pacer stats` 會多出 hook 的統計：各專案的使用率、擋下與略過的次數。
 - `python scripts/adoption.py --hook` 列出被擋下或略過的原始命令，用來檢查是否誤擋。
@@ -205,10 +213,11 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 ## 文件
 
-- [使用手冊](./docs/USER_MANUAL.md)：安裝、在專案中設定 hook、日常使用與疑難排解
+- [使用手冊](./docs/USER_MANUAL.md)：安裝程式與 plugin、日常使用與疑難排解
 - [PRD.md](./PRD.md)：產品需求與驗收標準
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md)：架構、演算法與介面契約
 - [docs/agents/](./docs/agents/)：Agent 規則範本與 MCP 設定範例
+- [plugins/pacer/](./plugins/pacer/)：各 Agent 的 plugin
 
 ## 授權
 

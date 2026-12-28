@@ -1,0 +1,14 @@
+{
+  "name": "pacer",
+  "description": "pacer: local resource limits for AI coding agents",
+  "owner": {
+    "name": "erictheng93"
+  },
+  "plugins": [
+    {
+      "name": "pacer",
+      "source": "./plugins/pacer",
+      "description": "Limits the builds, tests and type checks of AI coding agents to what this computer can take. Needs the pacer program, v0.4.0 or later, in PATH."
+    }
+  ]
+}

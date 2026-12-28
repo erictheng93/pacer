@@ -173,6 +173,44 @@ func (throttled) Acquire(context.Context, protocol.AcquireRequest) (protocol.Acq
 	return protocol.AcquireResponse{Throttle: true, Reason: "ram"}, nil
 }
 
+// Antigravity has its own field names, and wants JSON for every answer.
+func TestHookSpeaksAntigravity(t *testing.T) {
+	h := newHarness(t, brokerClient{newBroker(t)})
+	input := func(command string) string {
+		b, _ := json.Marshal(map[string]any{"conversationId": "c1", "cwd": filepath.Join("home", "me", "shop"), "hookEventName": "PreToolUse",
+			"toolCall": map[string]any{"id": "t1", "name": "run_command", "args": map[string]any{"CommandLine": command, "WaitMsBeforeAsync": 500}}})
+		return string(b)
+	}
+	if code := h.hook(input("go test ./...")); code != 0 {
+		t.Fatal(code, h.err)
+	}
+	m := oneObject(t, h.out.String())
+	if reason, _ := m["reason"].(string); m["decision"] != "deny" || !strings.Contains(reason, "pacer run") {
+		t.Errorf("%v", m)
+	}
+	for _, command := range []string{"ls", "pacer run --task cpu_heavy -- go test ./..."} {
+		// No decision: "allow" and the like might skip a permission prompt.
+		if code := h.hook(input(command)); code != 0 || len(oneObject(t, h.out.String())) != 0 {
+			t.Errorf("%q: exit %d, %q", command, code, h.out)
+		}
+	}
+	if e := hookEvents(t); len(e) != 2 || e[0].Project != "shop" || e[0].SessionID != "c1" || e[0].ToolUseID != "t1" {
+		t.Errorf("%+v", e)
+	}
+}
+
+// One vue-tsc was measured at 1.1 GB, about two slots.
+func TestDenialReservesEnoughForVueTsc(t *testing.T) {
+	if s := denial("vue-tsc"); !strings.Contains(s, "--count 2 -- <the same vue-tsc command>") {
+		t.Error(s)
+	}
+	for _, rule := range []string{"go test", "make", "vitest", "pytest", "vue-tsc"} {
+		if s := denial(rule); strings.Contains(s, "%!") {
+			t.Errorf("%s: %s", rule, s)
+		}
+	}
+}
+
 // A broken pacer or odd input must never keep the agent from working.
 func TestHookFailsOpen(t *testing.T) {
 	h := newHarness(t, failing{err: errors.New("no daemon")})

@@ -21,6 +21,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # a release must not depend on what another run cached
+      - run: test "v$(jq -r .version plugins/pacer/.claude-plugin/plugin.json)" = "$GITHUB_REF_NAME"
       - run: go test ./...
       - run: make build-all VERSION="$GITHUB_REF_NAME"
       - run: ./dist/pacer-linux-amd64 version | grep -Fx "pacer $GITHUB_REF_NAME"
