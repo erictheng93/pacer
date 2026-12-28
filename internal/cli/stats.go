@@ -21,6 +21,48 @@ import (
 	"github.com/erictheng93/pacer/internal/protocol"
 )
 
+// hookCounts counts the heavy commands that pacer hook saw.
+type hookCounts struct {
+	Paced       int `json:"paced"`
+	Blocked     int `json:"blocked"`
+	Skipped     int `json:"skipped"`
+	WrongMatch  int `json:"wrong_match"` // part of Skipped
+	Unavailable int `json:"unavailable"`
+}
+
+func (c *hookCounts) add(e protocol.HookEvent) {
+	switch e.Outcome {
+	case protocol.HookPaced:
+		c.Paced++
+	case protocol.HookBlocked:
+		c.Blocked++
+	case protocol.HookSkipped:
+		c.Skipped++
+		if e.Reason == "wrong-match" {
+			c.WrongMatch++
+		}
+	case protocol.HookUnavailable:
+		c.Unavailable++
+	}
+}
+
+// adoption is the share of the heavy commands that ran which used pacer. Blocked
+// ones did not run, and wrong matches were not heavy.
+func (c hookCounts) adoption() float64 {
+	ran := c.Paced + c.Skipped - c.WrongMatch + c.Unavailable
+	if ran == 0 {
+		return 0
+	}
+	return math.Round(1000*float64(c.Paced)/float64(ran)) / 10
+}
+
+type hookStats struct {
+	hookCounts
+	AdoptionPct   float64                `json:"adoption_pct"`
+	ByProject     map[string]*hookCounts `json:"by_project"`
+	BlockedByRule map[string]int         `json:"blocked_by_rule"`
+}
+
 type dayStats struct {
 	Date    string `json:"date"`
 	Uses    int    `json:"uses"`
@@ -50,6 +92,7 @@ type stats struct {
 	ByDay              []dayStats     `json:"by_day"`              // days with events only
 	ByTask             map[string]int `json:"by_task"`
 	ByOwner            map[string]int `json:"by_owner"`
+	Hook               hookStats      `json:"hook"`
 	UnreadableLines    int            `json:"unreadable_lines"`
 }
 
@@ -109,31 +152,63 @@ func (s *stats) add(e protocol.Event, from time.Time, days map[string]*dayStats)
 	}
 }
 
-func readStats(path string, days int, now time.Time) (stats, error) {
-	s := stats{Days: days, ByDay: []dayStats{}, ByTask: map[string]int{}, ByOwner: map[string]int{}}
-	f, err := os.Open(path)
+// eachLine decodes every line of a file that may not exist and returns how many
+// were unreadable, such as one cut short by a crash.
+func eachLine[T any](path string, f func(T)) (unreadable int, err error) {
+	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
+		return 0, nil
 	}
 	if err != nil {
-		return s, err
+		return 0, err
 	}
-	defer f.Close()
+	defer file.Close()
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		var v T
+		if json.Unmarshal(lines.Bytes(), &v) != nil {
+			unreadable++
+			continue
+		}
+		f(v)
+	}
+	return unreadable, lines.Err()
+}
+
+func readStats(dir string, days int, now time.Time) (stats, error) {
+	s := stats{Days: days, ByDay: []dayStats{}, ByTask: map[string]int{}, ByOwner: map[string]int{},
+		Hook: hookStats{ByProject: map[string]*hookCounts{}, BlockedByRule: map[string]int{}}}
 	y, m, d := now.Date()
 	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, now.Location())
 	byDay := map[string]*dayStats{}
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
-		var e protocol.Event
-		if json.Unmarshal(lines.Bytes(), &e) != nil || e.Time.IsZero() {
-			s.UnreadableLines++ // such as one cut short by a crash
-			continue
+	bad, err := eachLine(filepath.Join(dir, daemon.HistoryFile), func(e protocol.Event) {
+		if e.Time.IsZero() {
+			s.UnreadableLines++
+			return
 		}
 		s.add(e, from, byDay)
-	}
-	if err := lines.Err(); err != nil {
+	})
+	if err != nil {
 		return s, err
 	}
+	badHook, err := eachLine(filepath.Join(dir, daemon.HookFile), func(e protocol.HookEvent) {
+		if e.Time.Before(from) {
+			return
+		}
+		s.Hook.add(e)
+		if s.Hook.ByProject[e.Project] == nil {
+			s.Hook.ByProject[e.Project] = &hookCounts{}
+		}
+		s.Hook.ByProject[e.Project].add(e)
+		if e.Outcome == protocol.HookBlocked {
+			s.Hook.BlockedByRule[e.Rule]++
+		}
+	})
+	if err != nil {
+		return s, err
+	}
+	s.UnreadableLines += bad + badHook
+	s.Hook.AdoptionPct = s.Hook.adoption()
 	for _, date := range slices.Sorted(maps.Keys(byDay)) {
 		s.ByDay = append(s.ByDay, *byDay[date])
 	}
@@ -162,7 +237,7 @@ func (a *app) stats(args []string) int {
 		return a.failErr(err)
 	}
 	// Read directly, so that it works without a daemon and in a sandbox.
-	s, err := readStats(filepath.Join(dir, daemon.HistoryFile), *days, time.Now())
+	s, err := readStats(dir, *days, time.Now())
 	if err != nil {
 		return a.failErr(err)
 	}
@@ -179,6 +254,28 @@ func (a *app) printStats(s stats) {
 		at := func(t *time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 		a.printf("all time: %d uses, first %s, last %s\n", s.TotalUses, at(s.FirstUsed), at(s.LastUsed))
 	}
+	a.printUses(s)
+	a.printHook(s.Hook, s.Days)
+}
+
+func (a *app) printHook(h hookStats, days int) {
+	if len(h.ByProject) == 0 {
+		return
+	}
+	a.printf("\nhook, last %d days: %.1f%% of the heavy commands that ran used pacer\n", days, h.AdoptionPct)
+	a.printf("  blocked: %d (%s)\n", h.Blocked, ranking(h.BlockedByRule))
+	a.printf("  skipped: %d (%d as a wrong match)\n", h.Skipped, h.WrongMatch)
+	a.printf("  let through because pacer was unavailable: %d\n\n", h.Unavailable)
+	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "PROJECT\tADOPTION\tPACED\tBLOCKED\tSKIPPED\tUNAVAILABLE")
+	for _, name := range slices.Sorted(maps.Keys(h.ByProject)) {
+		c := h.ByProject[name]
+		fmt.Fprintf(w, "%s\t%.1f%%\t%d\t%d\t%d\t%d\n", name, c.adoption(), c.Paced, c.Blocked, c.Skipped, c.Unavailable)
+	}
+	w.Flush()
+}
+
+func (a *app) printUses(s stats) {
 	if s.Uses+s.GaveUp == 0 {
 		return
 	}

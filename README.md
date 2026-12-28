@@ -3,7 +3,7 @@
 > **Local resource pacing for AI coding agents.**  
 > 給本機 AI 編程智能體用的跨平台「配速員」：採樣硬體餘量、以確定性演算法計算並發額度，並透過短效租約（Lease）避免多個 Agent 同時搶用資源。
 
-**Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI** · **常駐記憶體目標低於 30 MB**
+**Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI + Hook** · **常駐記憶體目標低於 30 MB**
 
 > **開發狀態：早期版本。** 內建的任務成本只有 `cpu_heavy` 以 Go 專案校準過、`agent_spawn` 以閒置的 Claude Code 子代理量過，其餘仍是估計值。
 
@@ -26,9 +26,12 @@
 - **任務畫像**：內建 `cpu_heavy`、`mem_heavy`、`io_heavy` 與 `agent_spawn`，回傳額度及限制原因。
 - **原子短效租約**：預設 TTL 60 秒，支援續租、釋放與逾時回收。
 - **受管執行**：`pacer run` 自動申請、續租與釋放，適合編譯與測試等長時間命令。
+- **強制執行**：`pacer hook` 可接上 Claude Code，擋下忘記使用 pacer 的編譯與測試。
 - **共享 Daemon**：MCP 與 CLI 共用狀態，只監聽 `127.0.0.1`，並以隨機 Token 保護。
 
-> `pacer` 是自願遵守的協調工具，無法限制沒有申請租約的程式，也不會終止行程。
+> `pacer` 是協調工具，不會終止行程，也無法限制沒有申請租約的程式。hook 只能擋下 Agent 直接執行、而且認得出來的命令。
+
+**第一次使用？** 請看[使用手冊](./docs/USER_MANUAL.md)，從安裝到把 hook 加進專案，一步一步說明。
 
 ---
 
@@ -152,6 +155,7 @@ pacer lease release --id <LEASE_ID> --json
 4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）代表目前沒有名額：稍後再試或告知使用者，**不得**直接執行命令。若命令無法使用 `__SLOTS__`，則 `<n>` 必須等於命令的並發數，逾時就把兩者一起減半再試。
 5. 工作完成或失敗後，立即釋放手動申請的租約。
 6. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
+7. 命令被 pacer 的 hook 擋下時，依訊息改用 `pacer run` 重新執行。只有在它確實不是編譯、測試或型別檢查時，才加上 `PACER_SKIP=wrong-match`。
 ```
 
 ---
@@ -188,8 +192,20 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 使用紀錄存在 `~/.pacer/history.jsonl`，只留在本機，不含命令內容，可隨時刪除。
 
+### 用 hook 強制執行
+
+`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。設定步驟見[使用手冊](./docs/USER_MANUAL.md)。
+
+- `pacer stats` 會多出 hook 的統計：各專案的使用率、擋下與略過的次數。
+- `python scripts/adoption.py --hook` 列出被擋下或略過的原始命令，用來檢查是否誤擋。
+- 誤擋時，在命令前加上 `PACER_SKIP=wrong-match`。
+- pacer 本身無法使用時一律放行，不會讓 Agent 停擺。
+
+紀錄存在 `~/.pacer/hook.jsonl`，只留在本機，不含命令內容，可隨時刪除。
+
 ## 文件
 
+- [使用手冊](./docs/USER_MANUAL.md)：安裝、在專案中設定 hook、日常使用與疑難排解
 - [PRD.md](./PRD.md)：產品需求與驗收標準
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md)：架構、演算法與介面契約
 - [docs/agents/](./docs/agents/)：Agent 規則範本與 MCP 設定範例

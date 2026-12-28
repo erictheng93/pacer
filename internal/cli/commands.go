@@ -37,6 +37,7 @@ const usage = `Usage:
   pacer stats   [--days <n>] [--json]
   pacer doctor  [--json]
   pacer stop    [--force] [--json]
+  pacer hook [--agent <name>]   # for the PreToolUse hook of a coding agent
   pacer mcp
   pacer daemon          # internal; started automatically
   pacer version
@@ -99,7 +100,7 @@ func (a *app) main(args []string) int {
 	}
 	// Found before flag parsing so that flag errors are reported as JSON too.
 	// run's stdout belongs to its command and mcp's to the protocol.
-	a.json = cmd != "run" && cmd != "mcp" && wantsJSON(args)
+	a.json = cmd != "run" && cmd != "mcp" && cmd != "hook" && wantsJSON(args)
 
 	switch cmd {
 	case "budget":
@@ -116,6 +117,8 @@ func (a *app) main(args []string) int {
 		return a.doctor(args[1:])
 	case "stop":
 		return a.stop(args[1:])
+	case "hook":
+		return a.hook(args[1:])
 	case "mcp":
 		return a.mcp(args[1:])
 	case "daemon":

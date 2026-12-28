@@ -28,6 +28,7 @@ Shell Agent ─────────────────> pacer CLI ─�
 
 - `daemon` 是唯一持有採樣與租約狀態的行程。
 - `mcp` 與 CLI 是薄轉發層，不自行計算額度。
+- `pacer hook` 由 Agent 在執行命令前呼叫，只判斷命令是否經過 `pacer run`，不申請租約（見第 9.3 節）。
 - `broker` 不得匯入 HTTP、CLI 或 MCP 套件。
 - `Estimator` 是純函式：輸入快照、租約、設定與時間，輸出額度。
 
@@ -46,6 +47,7 @@ pacer/
 │   ├── cli/
 │   │   ├── commands.go          # 子命令與輸出
 │   │   ├── doctor.go
+│   │   ├── hook.go              # Agent 的 PreToolUse hook
 │   │   ├── stats.go             # 彙整使用紀錄
 │   │   ├── signal_unix.go
 │   │   ├── signal_windows.go
@@ -54,7 +56,7 @@ pacer/
 │   ├── daemon/
 │   │   ├── server.go
 │   │   ├── client.go            # 連線與自動啟動
-│   │   ├── state.go             # daemon.json 與 history.jsonl
+│   │   ├── state.go             # daemon.json、history.jsonl 與 hook.jsonl
 │   │   ├── lock_unix.go
 │   │   ├── lock_windows.go
 │   │   ├── spawn_unix.go
@@ -66,10 +68,14 @@ pacer/
 │       ├── gopsutil.go
 │       ├── cgroup.go            # 容器的 CPU 與記憶體限制
 │       └── fake.go              # 測試用
-├── docs/agents/
-│   ├── AGENTS.md
-│   ├── SKILL.md
-│   └── mcp-configs.md
+├── docs/
+│   ├── USER_MANUAL.md           # 使用手冊
+│   └── agents/
+│       ├── AGENTS.md
+│       ├── SKILL.md
+│       └── mcp-configs.md
+├── scripts/adoption.py          # 從 Claude Code 紀錄估算使用率、檢視誤擋
+├── tests/                       # 端到端測試
 ├── go.mod
 ├── go.sum
 └── Makefile                     # test、race、build-all
@@ -294,6 +300,7 @@ RAM 單位為 MB，年齡單位為秒，CPU 可用單位為核。各案例使用
 | `daemon.lock` | Daemon 存活期間持有的作業系統檔案鎖 |
 | `pacer.log` | 生命週期與錯誤日誌，每次啟動時清空；不得記錄 Token |
 | `history.jsonl` | 使用紀錄，跨重啟保留（見第 6.5 節） |
+| `hook.jsonl` | `pacer hook` 的判斷紀錄，由 hook 行程直接寫入（見第 9.3 節） |
 
 Unix 目錄權限為 `0700`、檔案為 `0600`。Go 在 Windows 的 `Chmod` 只影響唯讀屬性，因此 Windows 依賴使用者家目錄繼承的 ACL；`PACER_HOME` 位於使用者家目錄外時，`doctor` 必須提出警告。
 
@@ -482,6 +489,7 @@ pacer status  [--json]
 pacer stats   [--days <n>] [--json]
 pacer doctor  [--json]
 pacer stop    [--force] [--json]
+pacer hook [--agent <name>]   # 供 Agent 的 PreToolUse hook 呼叫
 pacer mcp
 pacer daemon          # 內部使用，一般不需手動執行
 pacer version
@@ -521,10 +529,34 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 
 | 代碼 | 意義 |
 |---:|---|
-| 124 | 等待額度逾時 |
+| 124 | 等待額度逾時；要求全數名額時，訊息會提示改用 `__SLOTS__` |
 | 125 | pacer 本身失敗，包括參數錯誤、Daemon 無法使用與超過容量 |
 | 126 | 找到命令但無法執行 |
 | 127 | 找不到命令 |
+
+### 9.3 `pacer hook`
+
+從 stdin 讀取 Agent 的 `PreToolUse` 事件，檢查 `tool_input.command`。
+
+- **判斷**：將命令列拆成個別命令，移除 `timeout`、`npx`、`pnpm exec`、環境變數等外層後，再比對程式名稱與子命令。引號、註解與 heredoc 內的文字不算。不解析自訂腳本、shell 函式、`bash -c` 與 `docker run` 內的命令。
+- **擋下**：輸出 `permissionDecision: "deny"` 與正確寫法。不自動改寫命令，因為改寫須同時回傳 `allow`，會略過 Agent 的權限確認。
+- **放行**：不輸出任何內容，因此不影響原有的權限確認。
+- **舊版相容**：v0.2.0 以前沒有這個子命令，會以 Exit Code 2 結束而擋下所有命令，因此設定 hook 前必須先更新。
+- **失敗時放行**：輸入無法解析，或 8 秒內連不上 Daemon 時放行。**不得**以 Exit Code 2 結束，Agent 會將它視為拒絕；參數錯誤回傳 1。
+- 只有要擋下時才連線 Daemon，並在需要時啟動它，讓沙箱內的 `pacer run` 隨後能連上。
+- 命令含 `PACER_SKIP=<原因>` 時放行並記錄；`wrong-match` 代表誤判。
+
+每個符合規則的命令在 `hook.jsonl` 附加一行：
+
+| 欄位 | 內容 |
+|---|---|
+| `outcome` | `paced`（已使用 pacer）、`blocked`、`skipped` 或 `unavailable`（pacer 無法使用而放行） |
+| `rule` | 符合的規則，例如 `go test`；`pacer run` 執行其他命令時為 `other` |
+| `reason` | `PACER_SKIP` 的值 |
+| `agent`、`project` | `--agent` 的值；專案目錄名稱，取自 `CLAUDE_PROJECT_DIR`，沒有時取 `cwd` |
+| `session_id`、`tool_use_id` | 用來在 Agent 自己的對話紀錄中找回命令 |
+
+不記錄命令內容。使用率為 `paced / (paced + skipped − wrong_match + unavailable)`；`blocked` 沒有執行，因此不列入。
 
 ## 10. 設定檔
 
@@ -603,6 +635,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 | Daemon | 同時冷啟動、殘留的 `daemon.json`、401 重試、版本不相容、`Host` 與 `Origin` 檢查 |
 | CLI | 每個 Exit Code、所有 `--json` 輸出可由 `encoding/json` 解析為單一物件 |
 | `pacer run` | Exit Code、續租、Daemon 重啟、等待逾時、巢狀執行 |
+| `pacer hook` | 命令比對（複合命令、heredoc、外層包裝、誤判案例）、擋下與放行、任何失敗都放行且不回傳 2、不記錄命令內容、統計 |
 | MCP | 四個 Tool 的 schema、額度不足與錯誤回應、stdout 只含 JSON-RPC |
 
 整合測試在測試行程內以 `FakeProvider` 啟動 Daemon，將 `PACER_HOME` 指向暫存目錄，再執行真正的 CLI 與 MCP 行程連線。正式執行檔不提供切換假採集器的選項。
@@ -619,4 +652,4 @@ CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；至少在 Linux 執行
 | M4 MCP 與範本 | 四個 Tool、`docs/agents/` | MCP 測試；A2、A9 |
 | M5 發行 | 六平台建置、CI、Profile 校準、實機量測 | A1、A10 |
 
-每個里程碑的測試（含 `-race`）通過後，才進入下一個。
+每個里程碑的測試（含 `-race`）通過後，才進入下一個。M1 至 M4 已完成；M5 尚缺 macOS 與 Linux 的實機量測，以及 `mem_heavy` 與 `io_heavy` 的校準。驗收進度見 [PRD.md](./PRD.md#驗收進度)。

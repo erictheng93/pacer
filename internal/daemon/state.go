@@ -23,6 +23,9 @@ const (
 // HistoryFile holds one protocol.Event per line.
 const HistoryFile = "history.jsonl"
 
+// HookFile holds one protocol.HookEvent per line, written by pacer hook.
+const HookFile = "hook.jsonl"
+
 // state is the content of daemon.json: how to reach the daemon.
 type state struct {
 	PID        int    `json:"pid"`
@@ -113,18 +116,24 @@ func locked(dir string) bool {
 	return !ok && err == nil
 }
 
-// appendHistory opens the file each time, so that the user may delete it.
-// ponytail: it never shrinks, at about 0.5 KB per use; rotate if that matters.
-func appendHistory(dir string, e protocol.Event) {
-	b, err := json.Marshal(e)
-	if err == nil {
-		var f *os.File
-		if f, err = os.OpenFile(filepath.Join(dir, HistoryFile), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-			_, err = f.Write(append(b, '\n'))
-			err = errors.Join(err, f.Close())
-		}
-	}
+// AppendLine appends v as one line of JSON. It opens the file each time, so that
+// the user may delete it, and writes once, so that processes do not mix lines.
+// ponytail: the file never shrinks, at about 0.5 KB per use; rotate if that matters.
+func AppendLine(path string, v any) error {
+	b, err := json.Marshal(v)
 	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	return errors.Join(err, f.Close())
+}
+
+func appendHistory(dir string, e protocol.Event) {
+	if err := AppendLine(filepath.Join(dir, HistoryFile), e); err != nil {
 		slog.Warn("could not record a usage event", "error", err)
 	}
 }

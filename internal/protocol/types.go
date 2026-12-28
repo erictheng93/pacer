@@ -171,3 +171,24 @@ type Event struct {
 	End            string         `json:"end,omitempty"`             // ended: how
 	AvailRAMMB     float64        `json:"avail_ram_mb"`              // now; for ended, the lowest while held
 }
+
+// Outcomes of a heavy command that pacer hook saw.
+const (
+	HookPaced       = "paced"       // ran under pacer run
+	HookBlocked     = "blocked"     // denied; the agent was told how to run it
+	HookSkipped     = "skipped"     // let through because of PACER_SKIP
+	HookUnavailable = "unavailable" // let through because pacer does not work
+)
+
+// HookEvent is one line of hook.jsonl. It never holds the command; ToolUseID
+// finds it in the agent's own transcript.
+type HookEvent struct {
+	Time      time.Time `json:"time"`
+	Outcome   string    `json:"outcome"`
+	Rule      string    `json:"rule"`             // which kind of command, such as "go test"
+	Reason    string    `json:"reason,omitempty"` // skipped: the value of PACER_SKIP
+	Agent     string    `json:"agent,omitempty"`
+	Project   string    `json:"project,omitempty"` // name of the working directory
+	SessionID string    `json:"session_id,omitempty"`
+	ToolUseID string    `json:"tool_use_id,omitempty"`
+}
