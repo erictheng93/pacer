@@ -223,7 +223,8 @@ func TestRunReacquiresExactlyWhatItRunsWith(t *testing.T) {
 	stop := filepath.Join(t.TempDir(), "stop")
 	s := &scripted{onAcquire: func(n int) protocol.AcquireResponse {
 		r := granted(n)
-		if r.GrantedCount = 3; n == 2 {
+		// A slow child lets more heartbeats pass, and each one acquires again.
+		if r.GrantedCount = 3; n >= 2 {
 			r.LeaseID = new("second")
 			os.WriteFile(stop, nil, 0o600)
 		}
