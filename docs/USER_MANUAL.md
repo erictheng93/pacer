@@ -47,6 +47,8 @@ Claude 改成執行：pacer run --task cpu_heavy --count 4 -- go test -p __SLOTS
 
 plugin 不包含 pacer 程式本身，所以這一步不能省略。
 
+想從原始碼編譯的開發者，請看 README 的[自行編譯](../README.md#自行編譯)；目前不支援 `go install`。
+
 ### 我該下載哪個版本？
 
 每台電腦只需安裝一次。點選下表的檔名，將檔案存入「下載」資料夾，保留原檔名。也可以到 [Releases](https://github.com/erictheng93/pacer/releases/latest) 的 **Assets** 選擇同名檔案。

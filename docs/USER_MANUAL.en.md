@@ -34,6 +34,8 @@ Claude can retry automatically. Everyday commands like `ls` and `git status` pas
 
 > **Download the renumbered v0.1.0 trial release from [Releases](https://github.com/erictheng93/pacer/releases/latest).** Install the executable separately from the plugin. Replace earlier test builds even if their version looks the same or higher. A binary without hook support can block every command.
 
+Developers who prefer to compile pacer can follow [Build from source](../README.en.md#build-from-source) in the README. `go install` is not supported for now.
+
 ### Which file should I download?
 
 Install pacer once per computer. Click the filename below and save it to **Downloads** with its original name. You can also find it under **Assets** on the [latest release](https://github.com/erictheng93/pacer/releases/latest).
