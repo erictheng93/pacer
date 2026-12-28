@@ -58,6 +58,7 @@ const callTimeout = 30 * time.Second
 
 // client is the part of *daemon.Client the commands use.
 type client interface {
+	RecordRun(e protocol.RunEvent) error
 	Budget(ctx context.Context, taskType string) (protocol.Budget, error)
 	Acquire(ctx context.Context, r protocol.AcquireRequest) (protocol.AcquireResponse, error)
 	Renew(ctx context.Context, id string, ttl *int) (protocol.RenewResponse, error)

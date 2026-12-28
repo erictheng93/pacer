@@ -26,6 +26,9 @@ const HistoryFile = "history.jsonl"
 // HookFile holds one protocol.HookEvent per line, written by pacer hook.
 const HookFile = "hook.jsonl"
 
+// RunsFile holds observations from top-level pacer run commands.
+const RunsFile = "runs.jsonl"
+
 // state is the content of daemon.json: how to reach the daemon.
 type state struct {
 	PID        int    `json:"pid"`

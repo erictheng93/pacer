@@ -235,13 +235,20 @@ echo '{"tool_input":{"command":"go test ./..."}}' | pacer hook
 pacer run --task cpu_heavy --count 4 -- npx vitest run --maxWorkers=__SLOTS__
 ```
 
-- `--task`：工作類型。編譯、測試與型別檢查用 `cpu_heavy`；瀏覽器測試用 `mem_heavy`；安裝套件用 `io_heavy`。
+- 編譯、測試與型別檢查通常用 `cpu_heavy`，安裝套件用 `io_heavy`。Playwright 先限制 worker，量測後再評估是否改用 `mem_heavy`。該類型預設每名額 3072 MB，可能暫時拿不到名額。
 - `--count 4`：最多想同時開 4 個。
 - `__SLOTS__`：**照原樣輸入**，pacer 會換成實際拿到的數量，可能少於 4。
 - `--` 後面是原本要執行的命令。
 - 很吃記憶體的單一程式，可以多拿名額來保留記憶體。例如 `vue-tsc` 一次約用 1.1 GB，請用 `--count 2`。
 
 名額用完時，pacer 最多等待 60 秒。要等久一點可加 `--wait 10m`。
+
+開發版會在取得名額後檢查常見工具的並發參數。警告只寫到 stderr，命令仍照原樣執行。例如 Go 的 `-p` 控制套件並發數，套件內的平行測試另受 `-parallel` 控制。若使用 npm 腳本，先確認底層工具支援哪些參數。
+
+```bash
+pacer run --task cpu_heavy --count 4 -- go test -p __SLOTS__ ./...
+pacer run --task cpu_heavy --count 4 -- npx playwright test --workers=__SLOTS__
+```
 
 ## 看懂 `pacer stats`
 
@@ -251,15 +258,17 @@ pacer stats --days 7
 
 | 畫面上的文字 | 意思 | 怎麼判斷 |
 |---|---|---|
-| `limited` | 名額被減少或需要等待的次數 | 大於 0 代表 pacer 有發揮作用；長期為 0 代表這台電腦可能不需要它 |
+| `limited` | 名額被減少或需要等待的次數 | 代表 pacer 有介入，實際效益要靠對照測試評估 |
 | `gave up waiting` | 等不到名額而放棄的比例 | 建議低於 5%；偏高時見[常見問題](#常見問題) |
 | `never released` | 沒有歸還名額，靠逾時回收 | 應接近 0 |
-| `ADOPTION` | 編譯與測試命令中，有使用 pacer 的比例 | 越高越好 |
+| `ADOPTION` | Hook 放行的有效嘗試中，使用 pacer 的比例 | 即使達到 100%，也要另外確認啟動次數和 worker 設定 |
 | `BLOCKED` | 被 hook 擋下的次數 | 剛開始較多，加入步驟 4 的規則後應會減少 |
 | `SKIPPED` | 用 `PACER_SKIP` 略過的次數 | 其中的 `wrong match` 是誤擋 |
 | `UNAVAILABLE` | pacer 故障而放行的次數 | 應為 0；否則執行 `pacer doctor` |
 
-`BLOCKED` 的命令沒有執行，不列入 `ADOPTION`。`PACED` 在權限確認之前就會計數，所以可能比實際執行次數多；實際次數請看最上方的 `uses`。包在自訂腳本或 `docker run` 裡的命令，pacer 認不出來，也不會出現在統計中。
+`BLOCKED` 和誤判不列入 `ADOPTION`。Hook 在權限確認前就會計入 `PACED`，而 `uses` 計算所有核發的租約，包含手動申請。開發版的 `recorded command starts`（JSON 的 `runs_started`）只計入成功啟動並留下紀錄的受管命令，包含之後執行失敗的命令。沿用外層租約的巢狀命令不重複計數。這三項的涵蓋範圍不同，不能相減推算遭拒次數。
+
+開發版將工具類別、核發名額和行程樹量測寫入 `~/.pacer/runs.jsonl`。舊紀錄無法回推啟動次數。記憶體峰值取自每 250 毫秒的 RSS 加總，可能重複計入共享頁面。取樣可能漏掉短命行程，也看不到外部 Docker 或 Gradle daemon 的工作。量測結果不會自動更改設定。
 
 想看被擋下的是哪些命令，需要安裝 Python，並下載本倉庫的 [`scripts/adoption.py`](../scripts/adoption.py)：
 

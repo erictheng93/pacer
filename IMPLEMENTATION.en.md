@@ -356,6 +356,31 @@ The daemon appends one JSON object per line to `history.jsonl` with mode `0600`.
 
 `pacer stats` reads the file directly without requiring a daemon. `total_uses`, `first_used` and `last_used` span the entire file. Other fields cover the last `--days` local calendar days including today (default 30). Skip malformed lines and count them in `unreadable_lines`.
 
+### 6.6 Managed command measurements (development builds)
+
+After replacing `__SLOTS__`, `pacer run` checks known worker flags against the actual grant. Warn on stderr if a limit exceeds the grant or a parallel tool lacks a verifiable limit. For package scripts, ask the caller to check the underlying tool. Leave execution and arguments unchanged.
+
+The daemon appends events to `runs.jsonl` (0600). Each includes UTC `time`, a random `run_id`, a recognized `tool` category or `other`, and `granted_count`. Omit command lines, paths, PIDs and lease IDs.
+
+- Send `started` only after the child starts. The `runs_started` field of `stats --json` counts these events within the selected days. Renewals, reacquisitions and nested commands sharing the outer lease do not add starts.
+- Send `finished` on exit. Its `usage` contains `samples`, `peak_rss_mb` (MiB or null without samples) and `cpu_seconds` (user plus system). Every 250 ms sum the resident sizes across the process tree and retain the highest sum. For CPU, sum the highest readings per PID and creation time. On Windows replace the root reading with its final CPU time. On Unix use the larger of the sampled sum and wait accounting to avoid double counting.
+- Short-lived processes, shared memory, external services and read failures affect accuracy. Abrupt shutdown can leave a start without a finish. Log failures warn without retries or changes to exit codes. Measurements have no effect on grants.
+
+Set `PACER_COMPARE=1` and run `go test -count=1 -run '^TestCompareBuilds$' -v ./tests` from the repository root to compare elapsed time and combined peak memory for two concurrent full rebuilds. Use isolated state, up to two workers per build in both arms and the default policy in paced runs. The order is off, on, on, off. Results exclude daemon warm-up and the separate daemon's memory.
+
+#### First build comparison
+
+2026-12-28 on Windows amd64 with 24 logical cores, about 16 GiB of RAM and Go 1.26.0. Each trial launched two concurrent `go build -a` commands with `GOMAXPROCS=2` per build. An external sampler observed both process trees every 250 ms.
+
+| Trial | Pacing | Build `-p` settings | Batch time (s) | Combined sampled peak RSS (MiB) |
+|---|---|---|---:|---:|
+| 1 | Off | 2, 2 | 13.39 | 634.3 |
+| 2 | On | 1, 1 | 24.44 | 513.1 |
+| 3 | On | 2, 1 | 26.40 | 477.2 |
+| 4 | Off | 2, 2 | 16.02 | 580.6 |
+
+With pacing, mean peak RSS was about 18% lower and mean elapsed time about 73% longer. Each arm had only two trials with uncontrolled background load. The experiment did not measure interactive latency or system-wide memory pressure. These results describe the trade-off for this run and are insufficient to tune defaults.
+
 ## 7. HTTP API
 
 Only pacer's own clients use this API. Require `Authorization: Bearer <token>` on all endpoints and compare tokens in constant time. Require `Host` to equal `127.0.0.1:<port>`. Reject requests containing `Origin`. Limit request bodies to 64 KB.
@@ -367,6 +392,7 @@ Only pacer's own clients use this API. Require `Authorization: Bearer <token>` o
 | `GET /v1/budget?task_type=cpu_heavy` | Query budget |
 | `GET /v1/leases` | List leases |
 | `POST /v1/leases` | Acquire a lease |
+| `POST /v1/runs` | Append one managed command event (section 6.6) |
 | `POST /v1/leases/{id}/renew` | Renew |
 | `DELETE /v1/leases/{id}` | Release |
 | `POST /v1/shutdown` | Stop the daemon with body `{"force": false}` |
@@ -555,13 +581,13 @@ Append one line per matched command to `hook.jsonl`.
 
 | Field | Meaning |
 |---|---|
-| `outcome` | `paced` (already managed), `blocked`, `skipped` or `unavailable` (allowed because pacer failed) |
+| `outcome` | `paced` (attempted before permission checks), `blocked`, `skipped` or `unavailable` (allowed because pacer failed) |
 | `rule` | Matched rule such as `go test`, or `other` for other commands under `pacer run` |
 | `reason` | Value of `PACER_SKIP` |
 | `agent`, `project` | Value of `--agent` and project directory name from `CLAUDE_PROJECT_DIR` or, if absent, `cwd` |
 | `session_id`, `tool_use_id` | Keys for recovering the original command from the agent's own conversation logs |
 
-Omit command text. Adoption equals `paced / (paced + skipped − wrong_match + unavailable)`. Exclude blocked attempts because they never ran.
+Omit command text. Attempted adoption equals `paced / (paced + skipped − wrong_match + unavailable)`. Exclude blocked attempts. This ratio cannot establish command starts or compliance with the grant.
 
 ### 9.4 Plugin
 

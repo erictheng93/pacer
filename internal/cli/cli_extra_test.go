@@ -30,6 +30,7 @@ type scripted struct {
 }
 
 func (s *scripted) Budget(context.Context, string) (protocol.Budget, error) { return s.budget, nil }
+func (s *scripted) RecordRun(protocol.RunEvent) error                       { return nil }
 func (s *scripted) Status(context.Context) (protocol.Status, error)         { return s.status, s.statusErr }
 func (s *scripted) Health(context.Context) (protocol.Health, error)         { return s.health, nil }
 func (s *scripted) List(context.Context) (protocol.LeaseList, error) {
@@ -223,7 +224,8 @@ func TestRunReacquiresExactlyWhatItRunsWith(t *testing.T) {
 	stop := filepath.Join(t.TempDir(), "stop")
 	s := &scripted{onAcquire: func(n int) protocol.AcquireResponse {
 		r := granted(n)
-		if r.GrantedCount = 3; n == 2 {
+		// A slow child lets more heartbeats pass, and each one acquires again.
+		if r.GrantedCount = 3; n >= 2 {
 			r.LeaseID = new("second")
 			os.WriteFile(stop, nil, 0o600)
 		}

@@ -187,10 +187,10 @@ Run `pacer status` outside the sandbox again after restarting the computer, chan
 ### Check whether pacer helps
 
 1. **Adoption.** Lease records miss commands that run outside pacer. Run `python scripts/adoption.py` to estimate adoption among builds and tests from local Claude Code logs.
-2. **Effect.** In `pacer stats`, `limited` counts requests that waited or received fewer slots. A persistent zero suggests this machine may have enough capacity without pacer.
+2. **Intervention.** In `pacer stats`, `limited` counts requests that waited or received fewer slots. Compare elapsed time and peak memory for the same work with pacing on and off to assess the benefit.
 3. **Cost.** A high `gave up waiting` rate suggests excessive cost estimates or reserves. A high `never released` rate suggests agents forgot to release leases.
 
-Usage records stay in `~/.pacer/history.jsonl`, omit command text and can be deleted at any time.
+Lease records stay in `~/.pacer/history.jsonl`. Development builds also record command starts, tool categories, slots and process tree usage in `runs.jsonl`. Both files omit command arguments and can be deleted at any time.
 
 ### Enforce the rules with a plugin
 
@@ -204,7 +204,7 @@ The plugin bundles the hook and a skill explaining how to use pacer. See [plugin
 
 The hook checks commands before execution. It blocks recognized builds, tests and type checks that bypass `pacer run` and explains how to retry.
 
-- `pacer stats` shows adoption, blocks and skips per project.
+- `pacer stats` shows attempted adoption before permission checks, blocks and skips per project.
 - `python scripts/adoption.py --hook` retrieves blocked and skipped commands for review.
 - Prefix a false positive with `PACER_SKIP=wrong-match`.
 - The hook lets commands through if pacer is unavailable.

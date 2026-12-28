@@ -174,7 +174,7 @@ type Event struct {
 
 // Outcomes of a heavy command that pacer hook saw.
 const (
-	HookPaced       = "paced"       // ran under pacer run
+	HookPaced       = "paced"       // attempted pacer run, before permission checks
 	HookBlocked     = "blocked"     // denied; the agent was told how to run it
 	HookSkipped     = "skipped"     // let through because of PACER_SKIP
 	HookUnavailable = "unavailable" // let through because pacer does not work
@@ -191,4 +191,21 @@ type HookEvent struct {
 	Project   string    `json:"project,omitempty"` // name of the working directory
 	SessionID string    `json:"session_id,omitempty"`
 	ToolUseID string    `json:"tool_use_id,omitempty"`
+}
+
+// RunEvent is independent of both hook attempts and lease grants. The random
+// RunID links a start to its measurements without exposing a lease ID or PID.
+type RunEvent struct {
+	Time         time.Time `json:"time"`
+	Event        string    `json:"event"`
+	RunID        string    `json:"run_id"`
+	Tool         string    `json:"tool"`
+	GrantedCount int       `json:"granted_count"`
+	Usage        *RunUsage `json:"usage,omitempty"`
+}
+
+type RunUsage struct {
+	PeakRSSMB  *float64 `json:"peak_rss_mb"` // null if no sample caught the process
+	CPUSeconds float64  `json:"cpu_seconds"`
+	Samples    int      `json:"samples"`
 }

@@ -95,31 +95,20 @@ func (a *app) hook(args []string) int {
 	return a.emit(deny(denial(rule)), exitOK)
 }
 
-// howTo gives the managed form of the commands that take a number of workers,
-// or that need more memory than one slot stands for.
-var howTo = map[string]string{
-	"vue-tsc": "--count 2 -- <the same %s command>", // measured: 1.1 GB with one worker
-	"go":      "--count 4 -- %s -p __SLOTS__ ...",
-	"cargo":   "--count 4 -- %s -j __SLOTS__ ...",
-	"make":    "--count 4 -- %s -j__SLOTS__ ...",
-	"vitest":  "--count 4 -- npx %s run --maxWorkers=__SLOTS__ ...",
-	"jest":    "--count 4 -- npx %s --maxWorkers=__SLOTS__ ...",
-}
-
 func denial(rule string) string {
 	program, _, _ := strings.Cut(rule, " ")
-	example, ok := howTo[program]
-	if !ok {
-		example = "-- <the same %s command>"
+	hint := example(rule)
+	if packageScript(program) {
+		hint += "\n" + scriptHint
 	}
 	return fmt.Sprintf("pacer limits heavy commands to what this computer can take. Run this %q through it:\n"+
-		"  pacer run --task cpu_heavy "+example+"\n"+
+		"  pacer run --task cpu_heavy %s\n"+
 		"Wrap only the heavy part; keep cd, pipes, redirects and VAR=value before or after it. "+
 		"--count is the most workers you want. Write __SLOTS__ literally where the command takes their number: pacer replaces it with the slots it gets, which may be fewer. "+
 		"With a fixed number instead, the command waits until all of them are free. "+
 		"Exit code 124 means no slots were free: try again later, do not bypass pacer.\n"+
 		"If this is not a build, test or type check, prefix the command with PACER_SKIP=wrong-match "+
-		"(PowerShell: $env:PACER_SKIP='wrong-match'; ...). It is recorded.", rule, rule)
+		"(PowerShell: $env:PACER_SKIP='wrong-match'; ...). It is recorded.", rule, hint)
 }
 
 var (
