@@ -397,6 +397,9 @@ func TestRunSignalWhileRunning(t *testing.T) {
 	}
 	b := newBroker(t)
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		if !needsForward(sig) {
+			continue // in a terminal pacer leaves Ctrl+C to it, and nobody presses it here
+		}
 		h := runHarness(t, brokerClient{b})
 		ready := filepath.Join(t.TempDir(), "ready")
 		done := h.start(runArgs("--task io_heavy", "wait-signal", ready))
