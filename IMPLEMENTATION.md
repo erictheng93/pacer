@@ -543,7 +543,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 - **擋下**：輸出 `permissionDecision: "deny"` 與正確寫法。不自動改寫命令，因為改寫須同時回傳 `allow`，會略過 Agent 的權限確認。
 - **放行**：不輸出任何內容，因此不影響原有的權限確認。
 - **Antigravity**：命令取自 `toolCall.args.CommandLine`；拒絕時輸出 `{"decision":"deny","reason":"..."}`，放行時輸出 `{}`，因為它會把空輸出視為錯誤。
-- **舊版相容**：v0.2.0 以前沒有這個子命令，會以 Exit Code 2 結束而擋下所有命令，因此設定 hook 前必須先更新。
+- **舊版相容**：重新編號前的早期建置沒有這個子命令，會以 Exit Code 2 結束而擋下所有命令，因此設定 hook 前必須先更新執行檔。
 - **失敗時放行**：輸入無法解析，或 8 秒內連不上 Daemon 時放行。**不得**以 Exit Code 2 結束，Agent 會將它視為拒絕；參數錯誤回傳 1。
 - 只有要擋下時才連線 Daemon，並在需要時啟動它，讓沙箱內的 `pacer run` 隨後能連上。
 - 命令含 `PACER_SKIP=<原因>` 時放行並記錄；`wrong-match` 代表誤判。

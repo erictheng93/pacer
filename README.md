@@ -31,6 +31,8 @@
 
 > `pacer` 是協調工具，不會終止行程，也無法限制沒有申請租約的程式。hook 只能擋下 Agent 直接執行、而且認得出來的命令。
 
+> 目前為**試用階段**，指令與設定仍可能變動。
+
 **第一次使用？** 請看[使用手冊](./docs/USER_MANUAL.md)，從安裝程式到加上 plugin，一步一步說明。
 
 ---
@@ -64,11 +66,7 @@ go build ./cmd/pacer
 
 這會在目前目錄產生 `pacer`（Windows 為 `pacer.exe`）。請將它放入 `PATH`。
 
-也可以直接安裝：
-
-```bash
-go install github.com/erictheng93/pacer/cmd/pacer@latest
-```
+不要使用 `go install ...@latest`：版本號曾重新編排，Go 的模組快取仍保留舊編號的程式。
 
 一次建置六個平台的執行檔（需要 `make`）：
 

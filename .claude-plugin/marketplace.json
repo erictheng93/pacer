@@ -8,7 +8,7 @@
     {
       "name": "pacer",
       "source": "./plugins/pacer",
-      "description": "Limits the builds, tests and type checks of AI coding agents to what this computer can take. Needs the pacer program, v0.4.0 or later, in PATH."
+      "description": "Limits the builds, tests and type checks of AI coding agents to what this computer can take. Needs the pacer program, v0.1.0 or later, in PATH."
     }
   ]
 }

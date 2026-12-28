@@ -39,7 +39,7 @@ Claude 改成執行：pacer run --task cpu_heavy --count 4 -- go test -p __SLOTS
 
 ## 步驟 1：安裝 pacer
 
-> **必須是 v0.4.0 以上。** v0.2.0 以前的版本沒有 hook 功能，接上後 Agent 會連一般命令都無法執行。
+> **請從 [Releases](https://github.com/erictheng93/pacer/releases/latest) 下載最新版。** 早期的測試版沒有 hook 功能，接上後 Agent 會連一般命令都無法執行。
 
 plugin 不包含 pacer 程式本身，所以這一步不能省略。
 
@@ -88,7 +88,7 @@ pacer version
 pacer doctor
 ```
 
-第一行應顯示 `pacer v0.4.0` 或更新的版本；第二行的結果不應出現 `[fail]`。
+第一行應顯示 `pacer v0.1.0` 或更新的版本；第二行的結果不應出現 `[fail]`。
 
 ## 步驟 2：安裝 plugin
 
@@ -352,18 +352,18 @@ python adoption.py --hook 7
 | 檔案 | 影響範圍 | 適合 |
 |---|---|---|
 | `專案/.claude/settings.local.json` | 你、這個專案 | **剛開始試用** |
-| `專案/.claude/settings.json` | 整個團隊、這個專案 | 團隊都已安裝 v0.4.0 以上 |
+| `專案/.claude/settings.json` | 整個團隊、這個專案 | 團隊都已安裝 v0.1.0 以上 |
 | `~/.claude/settings.json` | 你、所有專案 | 試用滿意之後 |
 
 Windows 的 `~` 是 `C:\Users\你的帳號`。同一個 hook 只要放在一個地方，重複設定會重複計數。
 
-放進團隊共用的設定前，請確認每個人的 `pacer version` 都在 v0.4.0 以上：沒安裝的人會一直看到錯誤訊息，**裝了 v0.2.0 以前版本的人則會無法執行任何命令**。
+放進團隊共用的設定前，請確認每個人的 `pacer version` 都在 v0.1.0 以上：沒安裝的人會一直看到錯誤訊息，**裝了早期測試版的人則會無法執行任何命令**。
 
 ## 常見問題
 
 ### 所有命令都被擋下
 
-多半是 pacer 版本太舊。執行 `pacer version`，低於 v0.4.0 就依[步驟 1](#步驟-1安裝-pacer) 更新。急著工作時，可先停用 plugin 或移除 hook。
+多半是 pacer 太舊，沒有 hook 功能。執行 `pacer hook --help`，若顯示錯誤，就依[步驟 1](#步驟-1安裝-pacer) 更新。急著工作時，可先停用 plugin 或移除 hook。
 
 ### 出現找不到 `pacer` 的錯誤
 
