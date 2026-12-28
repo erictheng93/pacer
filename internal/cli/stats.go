@@ -46,14 +46,13 @@ func (c *hookCounts) add(e protocol.HookEvent) {
 	}
 }
 
-// adoption is the share of the heavy commands that ran which used pacer. Blocked
-// ones did not run, and wrong matches were not heavy.
+// The hook sees attempts before the agent's permission check.
 func (c hookCounts) adoption() float64 {
-	ran := c.Paced + c.Skipped - c.WrongMatch + c.Unavailable
-	if ran == 0 {
+	attempts := c.Paced + c.Skipped - c.WrongMatch + c.Unavailable
+	if attempts == 0 {
 		return 0
 	}
-	return math.Round(1000*float64(c.Paced)/float64(ran)) / 10
+	return math.Round(1000*float64(c.Paced)/float64(attempts)) / 10
 }
 
 type hookStats struct {
@@ -79,6 +78,7 @@ type stats struct {
 
 	Days               int            `json:"days"`
 	Uses               int            `json:"uses"`
+	RunsStarted        int            `json:"runs_started"`
 	Limited            int            `json:"limited"` // reduced, waited or both
 	Reduced            int            `json:"reduced"`
 	Waited             int            `json:"waited"`
@@ -207,7 +207,15 @@ func readStats(dir string, days int, now time.Time) (stats, error) {
 	if err != nil {
 		return s, err
 	}
-	s.UnreadableLines += bad + badHook
+	badRuns, err := eachLine(filepath.Join(dir, daemon.RunsFile), func(e protocol.RunEvent) {
+		if e.Event == "started" && !e.Time.Before(from) {
+			s.RunsStarted++
+		}
+	})
+	if err != nil {
+		return s, err
+	}
+	s.UnreadableLines += bad + badHook + badRuns
 	s.Hook.AdoptionPct = s.Hook.adoption()
 	for _, date := range slices.Sorted(maps.Keys(byDay)) {
 		s.ByDay = append(s.ByDay, *byDay[date])
@@ -255,6 +263,7 @@ func (a *app) printStats(s stats) {
 		a.printf("all time: %d uses, first %s, last %s\n", s.TotalUses, at(s.FirstUsed), at(s.LastUsed))
 	}
 	a.printUses(s)
+	a.printf("pacer run, last %d days: %d recorded command starts (each lease grant counts as a use)\n", s.Days, s.RunsStarted)
 	a.printHook(s.Hook, s.Days)
 }
 
@@ -262,12 +271,12 @@ func (a *app) printHook(h hookStats, days int) {
 	if len(h.ByProject) == 0 {
 		return
 	}
-	a.printf("\nhook, last %d days: %.1f%% of the heavy commands that ran used pacer\n", days, h.AdoptionPct)
+	a.printf("\nhook, last %d days: %d pacer run attempts, %.1f%% of eligible attempts (before permission checks)\n", days, h.Paced, h.AdoptionPct)
 	a.printf("  blocked: %d (%s)\n", h.Blocked, ranking(h.BlockedByRule))
 	a.printf("  skipped: %d (%d as a wrong match)\n", h.Skipped, h.WrongMatch)
 	a.printf("  let through because pacer was unavailable: %d\n\n", h.Unavailable)
 	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "PROJECT\tADOPTION\tPACED\tBLOCKED\tSKIPPED\tUNAVAILABLE")
+	fmt.Fprintln(w, "PROJECT\tADOPTION\tPACED ATTEMPTS\tBLOCKED\tSKIPPED\tUNAVAILABLE")
 	for _, name := range slices.Sorted(maps.Keys(h.ByProject)) {
 		c := h.ByProject[name]
 		fmt.Fprintf(w, "%s\t%.1f%%\t%d\t%d\t%d\t%d\n", name, c.adoption(), c.Paced, c.Blocked, c.Skipped, c.Unavailable)

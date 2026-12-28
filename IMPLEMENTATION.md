@@ -355,6 +355,31 @@ Daemon 將每個事件以一行 JSON 附加到 `history.jsonl`，檔案權限 `0
 
 `pacer stats` 直接讀取檔案，不需要 Daemon。`total_uses`、`first_used` 與 `last_used` 涵蓋全部紀錄，其餘欄位只涵蓋最近 `--days` 個本地日曆日（含今天，預設 30）。無法解析的行略過並計入 `unreadable_lines`。
 
+### 6.6 受管命令量測（開發版）
+
+`pacer run` 取得實際名額、替換 `__SLOTS__` 後才檢查參數。已知工具的 worker 數超過名額，或工具可能自行平行執行且無法從參數確認上限時，向 stderr 提出警告。套件腳本只提示檢查底層工具。檢查不改寫參數、不阻擋執行。
+
+Daemon 將受管命令的事件附加至 `runs.jsonl`（0600）。每筆包含 UTC `time`、隨機 `run_id`、已知的 `tool` 類別（其餘為 `other`）及 `granted_count`。不儲存命令列、路徑、PID 或租約 ID。
+
+- `started` 在子行程啟動成功後送出。`stats --json` 的 `runs_started` 只計入區間內這類事件。續租、重新申請或沿用外層租約不增加次數。
+- `finished` 在命令結束時送出。`usage` 包含 `samples`、`peak_rss_mb`（MiB，沒有樣本時為 null）和 `cpu_seconds`（使用者與核心時間合計）。每 250 毫秒取樣一次，先加總當下行程樹 RSS，再取峰值。CPU 依 PID 和建立時間辨識行程，累加各行程的最高讀值。Windows 以結束時的 CPU 時間取代根行程讀值，Unix 取等待回傳值與取樣總和的較大者以避免重算。
+- 短命行程、共用記憶體、外部服務與讀取失敗均會影響估計。命令異常中斷可能缺少結束事件。紀錄失敗只警告，不重送，不改變 Exit Code。量測不參與核發。
+
+在儲存庫根目錄設定環境變數 `PACER_COMPARE=1`，執行 `go test -count=1 -run '^TestCompareBuilds$' -v ./tests`，可比較兩份同時完整重編的總耗時和合計記憶體峰值。測試用獨立狀態目錄，兩組皆限制每份建置最多 2 個 worker，啟用組另受預設策略調度。依停用、啟用、啟用、停用順序測量，不含 Daemon 暖機及獨立 Daemon 的記憶體。
+
+#### 首次建置對照結果
+
+2026-12-28，Windows amd64，24 個邏輯核心，約 16 GiB RAM，Go 1.26.0。每輪同時執行兩次 `go build -a`，每個建置的 `GOMAXPROCS=2`，每 250 毫秒從外部量測兩棵行程樹。
+
+| 輪次 | 調度 | 兩份建置的 `-p` | 整批耗時（秒） | 合計 RSS 取樣峰值（MiB） |
+|---|---|---|---:|---:|
+| 1 | 停用 | 2、2 | 13.39 | 634.3 |
+| 2 | 啟用 | 1、1 | 24.44 | 513.1 |
+| 3 | 啟用 | 2、1 | 26.40 | 477.2 |
+| 4 | 停用 | 2、2 | 16.02 | 580.6 |
+
+本次啟用組的平均峰值低約 18%，平均耗時長約 73%。每組只有兩輪，背景負載未固定，也沒有量測操作延遲或系統整體記憶體壓力。這組資料只用來描述該次建置的取捨，不能據此調整預設成本。
+
 ## 7. HTTP API
 
 僅供 pacer 自己的 client 使用。所有端點都要求 `Authorization: Bearer <token>`，並以固定時間比較 Token。`Host` 必須是 `127.0.0.1:<port>`；帶有 `Origin` 的請求一律拒絕。請求本文上限為 64 KB。
@@ -366,6 +391,7 @@ Daemon 將每個事件以一行 JSON 附加到 `history.jsonl`，檔案權限 `0
 | `GET /v1/budget?task_type=cpu_heavy` | 查詢額度 |
 | `GET /v1/leases` | 列出租約 |
 | `POST /v1/leases` | 申請租約 |
+| `POST /v1/runs` | 附加一筆受管命令事件（第 6.6 節） |
 | `POST /v1/leases/{id}/renew` | 續租 |
 | `DELETE /v1/leases/{id}` | 釋放 |
 | `POST /v1/shutdown` | 停止 Daemon，本文為 `{"force": false}` |
@@ -554,13 +580,13 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 
 | 欄位 | 內容 |
 |---|---|
-| `outcome` | `paced`（已使用 pacer）、`blocked`、`skipped` 或 `unavailable`（pacer 無法使用而放行） |
+| `outcome` | `paced`（嘗試使用 pacer，尚未確認權限）、`blocked`、`skipped` 或 `unavailable`（pacer 無法使用而放行） |
 | `rule` | 符合的規則，例如 `go test`；`pacer run` 執行其他命令時為 `other` |
 | `reason` | `PACER_SKIP` 的值 |
 | `agent`、`project` | `--agent` 的值；專案目錄名稱，取自 `CLAUDE_PROJECT_DIR`，沒有時取 `cwd` |
 | `session_id`、`tool_use_id` | 用來在 Agent 自己的對話紀錄中找回命令 |
 
-不記錄命令內容。使用率為 `paced / (paced + skipped − wrong_match + unavailable)`；`blocked` 沒有執行，因此不列入。
+不記錄命令內容。嘗試使用率為 `paced / (paced + skipped − wrong_match + unavailable)`，排除 `blocked`。此比例無法確認命令是否啟動或遵守名額。
 
 ### 9.4 Plugin
 

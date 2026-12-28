@@ -21,6 +21,8 @@ import (
 // brokerClient puts a real broker behind the client interface, without the daemon.
 type brokerClient struct{ b *broker.Broker }
 
+func (c brokerClient) RecordRun(protocol.RunEvent) error { return nil }
+
 func (c brokerClient) Budget(_ context.Context, t string) (protocol.Budget, error) {
 	return c.b.Budget(t)
 }

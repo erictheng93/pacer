@@ -200,10 +200,10 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 ### 確認 pacer 是否有效
 
 1. **有被使用嗎？** pacer 看不到沒有申請租約的命令。`python scripts/adoption.py` 會讀取本機的 Claude Code 紀錄，估算編譯與測試命令中有多少使用了 pacer。
-2. **有發揮作用嗎？** `pacer stats` 的 `limited` 是名額被減少或需要等待的次數。長期為 0 代表這台電腦可能不需要 pacer。
+2. **有介入調度嗎？** `pacer stats` 的 `limited` 是名額被減少或需要等待的次數。要判斷效益，請比較啟用與停用時相同工作的耗時和記憶體峰值。
 3. **代價是否合理？** `gave up waiting` 比例偏高，代表任務成本估得太高或保留量太大；`never released` 偏高，代表 Agent 沒有依規則釋放租約。
 
-使用紀錄存在 `~/.pacer/history.jsonl`，只留在本機，不含命令內容，可隨時刪除。
+租約紀錄存在 `~/.pacer/history.jsonl`。開發版另以 `runs.jsonl` 記錄受管命令的啟動、工具類別、名額與行程樹用量。兩者只留在本機，不含命令參數，可隨時刪除。
 
 ### 用 plugin 強制執行
 
@@ -217,7 +217,7 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 `AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。plugin 包含這個 hook 與一份使用說明（skill）。
 
-- `pacer stats` 會多出 hook 的統計：各專案的使用率、擋下與略過的次數。
+- `pacer stats` 會顯示各專案在權限確認前嘗試使用 pacer 的比例、擋下與略過的次數。
 - `python scripts/adoption.py --hook` 列出被擋下或略過的原始命令，用來檢查是否誤擋。
 - 誤擋時，在命令前加上 `PACER_SKIP=wrong-match`。
 - pacer 本身無法使用時一律放行，不會讓 Agent 停擺。

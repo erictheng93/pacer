@@ -113,7 +113,7 @@ func (a *app) run(args []string) int {
 			*count = outer
 		}
 		fillSlots(cmd, *count)
-		return a.execute(cmd, signals)
+		return a.execute(cmd, signals, nil, *count)
 	}
 
 	c, _, err := a.connect()
@@ -136,12 +136,14 @@ func (a *app) run(args []string) int {
 
 	stop, stopped := make(chan struct{}), make(chan string)
 	go func() { stopped <- a.keepAlive(c, request, *lease, stop) }()
+	log := &runLog{client: c}
+	defer log.flush(a) // wait for the log only after returning the slots
 	// Deferred so that the lease is released however the command ends.
 	defer func() {
 		close(stop)
 		a.releaseLease(c, <-stopped)
 	}()
-	return a.execute(cmd, signals)
+	return a.execute(cmd, signals, log, lease.GrantedCount)
 }
 
 func fillSlots(cmd *exec.Cmd, n int) {
@@ -275,14 +277,18 @@ func (a *app) releaseLease(c client, id string) {
 }
 
 // execute runs cmd to completion and returns its exit code.
-func (a *app) execute(cmd *exec.Cmd, signals <-chan os.Signal) int {
+func (a *app) execute(cmd *exec.Cmd, signals <-chan os.Signal, log *runLog, slots int) int {
 	select {
 	case s := <-signals:
 		return signalExit(s)
 	default:
 	}
+	tool := a.checkWorkers(cmd.Args, slots)
 	if err := cmd.Start(); err != nil {
 		return a.runError(runCannotStart, "run: %v", err)
+	}
+	if log != nil { // nested commands are part of the outer tree
+		defer log.observe(cmd, tool, slots)()
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()

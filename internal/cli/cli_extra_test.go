@@ -30,6 +30,7 @@ type scripted struct {
 }
 
 func (s *scripted) Budget(context.Context, string) (protocol.Budget, error) { return s.budget, nil }
+func (s *scripted) RecordRun(protocol.RunEvent) error                       { return nil }
 func (s *scripted) Status(context.Context) (protocol.Status, error)         { return s.status, s.statusErr }
 func (s *scripted) Health(context.Context) (protocol.Health, error)         { return s.health, nil }
 func (s *scripted) List(context.Context) (protocol.LeaseList, error) {

@@ -214,13 +214,20 @@ Ask your agent to work as usual. You can also run commands yourself.
 pacer run --task cpu_heavy --count 4 -- npx vitest run --maxWorkers=__SLOTS__
 ```
 
-- `--task` selects a profile. Use `cpu_heavy` for builds, tests and type checks, `mem_heavy` for browser tests and `io_heavy` for package installation.
+- Use `cpu_heavy` for typical builds, tests and type checks and `io_heavy` for package installation. For Playwright, limit workers first and measure before switching to `mem_heavy`. Its default cost of 3072 MB per slot may leave no slots available.
 - `--count 4` requests up to four parallel workers.
 - Type `__SLOTS__` **exactly as shown**. pacer substitutes the number granted, which may be less than four.
 - Everything after `--` is the original command.
 - For memory-intensive single processes, reserve extra slots. For example, `vue-tsc` can use about 1.1 GB, so use `--count 2`.
 
 When all slots are busy, pacer waits up to 60 seconds. Add `--wait 10m` before `--` to wait longer.
+
+Development builds check common worker flags against the grant. Warnings go to stderr and leave the command unchanged. Go's `-p` controls package concurrency. Parallel tests within each package also have a separate `-parallel` setting. Check the underlying tool before passing worker flags to an npm script.
+
+```bash
+pacer run --task cpu_heavy --count 4 -- go test -p __SLOTS__ ./...
+pacer run --task cpu_heavy --count 4 -- npx playwright test --workers=__SLOTS__
+```
 
 ## Read pacer stats
 
@@ -233,12 +240,14 @@ pacer stats --days 7
 | `limited` | Requests that waited or received fewer slots | A positive count means pacing took effect. A persistent zero suggests you may have spare capacity. |
 | `gave up waiting` | Share of requests that timed out | Aim for under 5%. See [troubleshooting](#troubleshooting) if higher. |
 | `never released` | Leases reclaimed by expiry | Aim for close to zero. |
-| `ADOPTION` | Share of builds and tests using pacer | Higher is better. |
+| `ADOPTION` | Share of eligible attempts using pacer | Even at 100%, check actual starts and worker settings separately. |
 | `BLOCKED` | Commands stopped by the hook | Usually declines after step 4. |
 | `SKIPPED` | Uses of `PACER_SKIP` | `wrong match` marks false positives. |
 | `UNAVAILABLE` | Commands allowed through because pacer failed | Run `pacer doctor` if greater than zero. |
 
-Blocked attempts never ran, so they do not count toward adoption. The hook counts `PACED` before permission checks, so it can exceed the actual `uses` shown at the top. Commands hidden inside custom scripts or `docker run` can escape detection and the statistics.
+Adoption excludes blocks and false positives. The hook counts `PACED` before permission checks. The `uses` count covers all lease grants including manual ones. Development builds show `recorded command starts` (JSON `runs_started`) for managed commands that started, even if they later failed. Nested commands sharing a lease are counted once. The populations differ, so subtracting these counts cannot tell you how many attempts were denied.
+
+Development builds record the tool category, granted slots and process tree measurements in `~/.pacer/runs.jsonl`. Older records cannot establish starts. Peak memory uses the sum of resident sizes sampled every 250 ms and may count shared pages twice. Sampling can miss short-lived processes and excludes work in external Docker or Gradle daemons. Measurements leave settings unchanged.
 
 To review blocked commands, install Python, download [scripts/adoption.py](../scripts/adoption.py) and run this in the directory containing the script.
 

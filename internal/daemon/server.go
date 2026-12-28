@@ -95,7 +95,7 @@ func Serve(ctx context.Context, o Options) error {
 	defer cancel()
 	s := &server{
 		broker: broker.New(cfg, p, time.Now), version: o.Version, host: l.Addr().String(), token: token,
-		started: time.Now(), stop: cancel, sources: sources, loaded: loaded,
+		started: time.Now(), stop: cancel, sources: sources, loaded: loaded, dir: o.Dir,
 	}
 	s.broker.Record = func(e protocol.Event) { appendHistory(o.Dir, e) }
 	if err := s.broker.WarmUp(ctx); err != nil {
@@ -156,6 +156,7 @@ func randomHex(n int) string {
 }
 
 type server struct {
+	dir     string
 	broker  *broker.Broker
 	version string
 	host    string // the only accepted Host header
@@ -275,6 +276,8 @@ func (s *server) route(p string) map[string]handler {
 		return map[string]handler{http.MethodGet: s.status}
 	case "/v1/budget":
 		return map[string]handler{http.MethodGet: s.budget}
+	case "/v1/runs":
+		return map[string]handler{http.MethodPost: s.recordRun}
 	case "/v1/leases":
 		return map[string]handler{http.MethodGet: s.list, http.MethodPost: s.acquire}
 	case "/v1/shutdown":

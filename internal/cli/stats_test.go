@@ -86,3 +86,22 @@ func TestStatsWithoutHistory(t *testing.T) {
 		t.Errorf("%v", m)
 	}
 }
+
+func TestStatsCountStartsEvenWhenFinishMissing(t *testing.T) {
+	h := newHarness(t, nil)
+	now := time.Now().UTC()
+	log := strings.NewReplacer("TODAY", now.Format(time.RFC3339), "OLD", now.Add(-72*time.Hour).Format(time.RFC3339)).Replace(
+		`{"time":"OLD","event":"started"}
+{"time":"TODAY","event":"finished"}
+{"time":"TODAY","event":"started"}
+invalid
+`)
+	if err := os.WriteFile(filepath.Join(os.Getenv("PACER_HOME"), "runs.jsonl"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.run("stats", "--days", "1", "--json")
+	m := oneObject(t, h.out.String())
+	if m["runs_started"] != 1.0 || m["uses"] != 0.0 || m["unreadable_lines"] != 1.0 {
+		t.Fatal(m)
+	}
+}
