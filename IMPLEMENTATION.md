@@ -46,6 +46,7 @@ pacer/
 │   ├── cli/
 │   │   ├── commands.go          # 子命令與輸出
 │   │   ├── doctor.go
+│   │   ├── hook.go              # Agent 的 PreToolUse hook
 │   │   ├── stats.go             # 彙整使用紀錄
 │   │   ├── signal_unix.go
 │   │   ├── signal_windows.go
@@ -54,7 +55,7 @@ pacer/
 │   ├── daemon/
 │   │   ├── server.go
 │   │   ├── client.go            # 連線與自動啟動
-│   │   ├── state.go             # daemon.json 與 history.jsonl
+│   │   ├── state.go             # daemon.json、history.jsonl 與 hook.jsonl
 │   │   ├── lock_unix.go
 │   │   ├── lock_windows.go
 │   │   ├── spawn_unix.go
@@ -69,6 +70,7 @@ pacer/
 ├── docs/agents/
 │   ├── AGENTS.md
 │   ├── SKILL.md
+│   ├── hooks.md
 │   └── mcp-configs.md
 ├── go.mod
 ├── go.sum
@@ -482,6 +484,7 @@ pacer status  [--json]
 pacer stats   [--days <n>] [--json]
 pacer doctor  [--json]
 pacer stop    [--force] [--json]
+pacer hook [--agent <name>]   # 供 Agent 的 PreToolUse hook 呼叫
 pacer mcp
 pacer daemon          # 內部使用，一般不需手動執行
 pacer version
@@ -521,10 +524,33 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 
 | 代碼 | 意義 |
 |---:|---|
-| 124 | 等待額度逾時 |
+| 124 | 等待額度逾時；要求全數名額時，訊息會提示改用 `__SLOTS__` |
 | 125 | pacer 本身失敗，包括參數錯誤、Daemon 無法使用與超過容量 |
 | 126 | 找到命令但無法執行 |
 | 127 | 找不到命令 |
+
+### 9.3 `pacer hook`
+
+從 stdin 讀取 Agent 的 `PreToolUse` 事件，檢查 `tool_input.command`。
+
+- **判斷**：將命令列拆成個別命令，移除 `timeout`、`npx`、`pnpm exec`、環境變數等外層後，再比對程式名稱與子命令。引號、註解與 heredoc 內的文字不算。不解析自訂腳本、shell 函式、`bash -c` 與 `docker run` 內的命令。
+- **擋下**：輸出 `permissionDecision: "deny"` 與正確寫法。不自動改寫命令，因為改寫須同時回傳 `allow`，會略過 Agent 的權限確認。
+- **放行**：不輸出任何內容，因此不影響原有的權限確認。
+- **失敗時放行**：輸入無法解析，或 8 秒內連不上 Daemon 時放行。**不得**以 Exit Code 2 結束，Agent 會將它視為拒絕；參數錯誤回傳 1。
+- 只有要擋下時才連線 Daemon，並在需要時啟動它，讓沙箱內的 `pacer run` 隨後能連上。
+- 命令含 `PACER_SKIP=<原因>` 時放行並記錄；`wrong-match` 代表誤判。
+
+每個符合規則的命令在 `hook.jsonl` 附加一行：
+
+| 欄位 | 內容 |
+|---|---|
+| `outcome` | `paced`（已使用 pacer）、`blocked`、`skipped` 或 `unavailable`（pacer 無法使用而放行） |
+| `rule` | 符合的規則，例如 `go test`；`pacer run` 執行其他命令時為 `other` |
+| `reason` | `PACER_SKIP` 的值 |
+| `agent`、`project` | `--agent` 的值；專案目錄名稱，取自 `CLAUDE_PROJECT_DIR`，沒有時取 `cwd` |
+| `session_id`、`tool_use_id` | 用來在 Agent 自己的對話紀錄中找回命令 |
+
+不記錄命令內容。使用率為 `paced / (paced + skipped − wrong_match + unavailable)`；`blocked` 沒有執行，因此不列入。
 
 ## 10. 設定檔
 

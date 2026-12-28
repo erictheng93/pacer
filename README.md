@@ -188,6 +188,17 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 使用紀錄存在 `~/.pacer/history.jsonl`，只留在本機，不含命令內容，可隨時刪除。
 
+### 用 hook 強制執行
+
+`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。Claude Code 的設定方式見 [docs/agents/hooks.md](./docs/agents/hooks.md)。
+
+- `pacer stats` 會多出 hook 的統計：各專案的使用率、擋下與略過的次數。
+- `python scripts/adoption.py --hook` 列出被擋下或略過的原始命令，用來檢查是否誤擋。
+- 誤擋時，在命令前加上 `PACER_SKIP=wrong-match`。
+- pacer 本身無法使用時一律放行，不會讓 Agent 停擺。
+
+紀錄存在 `~/.pacer/hook.jsonl`，只留在本機，不含命令內容，可隨時刪除。
+
 ## 文件
 
 - [PRD.md](./PRD.md)：產品需求與驗收標準

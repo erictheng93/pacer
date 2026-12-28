@@ -198,7 +198,11 @@ func (a *app) waitForLease(c client, request protocol.AcquireRequest, wait time.
 
 		left := time.Until(deadline)
 		if left <= 0 {
-			return nil, a.runError(runTimedOut, "no slots after waiting %v: %s", wait, lease.Reason)
+			hint := ""
+			if request.RequestedCount > 1 && !*request.AllowPartial {
+				hint = fmt.Sprintf("; all %d were required: write %s for the number of workers to take fewer", request.RequestedCount, slotsPlaceholder)
+			}
+			return nil, a.runError(runTimedOut, "no slots after waiting %v: %s%s", wait, lease.Reason, hint)
 		}
 		if !waiting {
 			a.warn("waiting up to %v for slots: %s", wait, lease.Reason)
