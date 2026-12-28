@@ -27,6 +27,7 @@ pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__
 ```
 
 - `--count` 是想要的並發數。pacer 把參數中的 `__SLOTS__` 換成實際拿到的名額，只要有 1 個就會執行。
+- `vue-tsc` 這類單一程式就很吃記憶體（約 1.1 GB），用 `--count 2` 保留足夠的 RAM。
 - 一個名額都沒有時最多等 60 秒；需要更久就加 `--wait 10m`。
 - 並發數寫死的命令（例如 `make -j4`），`--count` 必須與它相同，並且要拿滿才會執行。
 - 不是用參數設定並發數的命令，加 `--allow-partial` 並讀取環境變數 `PACER_GRANTED_COUNT`。
