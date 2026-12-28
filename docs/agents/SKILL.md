@@ -54,6 +54,7 @@ pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__
 | 查詢額度時 `limiting_factor: "capacity"` | 這台機器放不下該類型的 1 個名額，不要重試，告知使用者。 |
 | `lease_not_found` | 租約已過期或 Daemon 重啟過。重新申請。 |
 | `invalid_argument`、`idempotency_key_conflict` | 依錯誤訊息修正參數。 |
+| 命令被 pacer 的 hook 擋下 | 依訊息改用 `pacer run`，`__SLOTS__` 照原樣寫。不是編譯、測試或型別檢查時，才加上 `PACER_SKIP=wrong-match`。 |
 | pacer 無法使用 | 見下節。 |
 
 ## pacer 無法使用

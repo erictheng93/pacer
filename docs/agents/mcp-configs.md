@@ -1,6 +1,8 @@
 # 註冊 `pacer mcp`
 
-pacer 是 `stdio` MCP server：命令是 `pacer`，參數是 `mcp`。以下設定語法於 2026-12-24 查閱官方文件；未在各客戶端實際執行過。
+pacer 是 `stdio` MCP server：命令是 `pacer`，參數是 `mcp`。以下設定語法於 2026-12-24 查閱官方文件；Claude Code 已實際連線並完成租約流程，Codex 與 Antigravity 的 MCP 連線尚未實測。
+
+只要能執行 shell 命令的 Agent，就不一定需要 MCP：直接使用 `pacer run` 即可。
 
 ## 先找出執行檔的絕對路徑
 

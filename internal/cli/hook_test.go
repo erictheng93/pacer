@@ -131,6 +131,14 @@ func TestHookBlocksAndRecords(t *testing.T) {
 	}
 }
 
+// PowerShell may put a byte order mark before piped text.
+func TestHookAcceptsAByteOrderMark(t *testing.T) {
+	h := newHarness(t, brokerClient{newBroker(t)})
+	if h.hook("\ufeff" + hookInput("go test ./...")); !strings.Contains(h.out.String(), "deny") {
+		t.Errorf("%q", h.out)
+	}
+}
+
 // The agent may have changed into a subdirectory of the project.
 func TestHookPrefersTheProjectDirectory(t *testing.T) {
 	h := newHarness(t, nil)

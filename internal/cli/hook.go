@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -41,7 +42,7 @@ func (a *app) hook(args []string) int {
 		} `json:"tool_input"`
 	}
 	b, err := io.ReadAll(a.stdin)
-	if err != nil || json.Unmarshal(b, &in) != nil {
+	if err != nil || json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &in) != nil {
 		return exitOK // such as a tool whose command is not text
 	}
 	outcome, rule, reason := inspectCommand(in.ToolInput.Command)
