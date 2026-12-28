@@ -321,13 +321,19 @@ $env:PACER_SKIP='wrong-match'; make docs-test
 
 ### 一直等不到名額（`no slots after waiting`，Exit Code 124）
 
-訊息會說明缺少什麼：
+訊息會列出目前的餘裕，例如：
 
-| 訊息 | 處理方式 |
+```text
+cpu: 18.1 of 24.0 cores free; ram: 736 MB free (after reserves and 0 active leases)
+```
+
+這個例子的 CPU 很充足，但記憶體只剩 736 MB，每個 `cpu_heavy` 名額要 512 MB，所以只夠 1 個。
+
+| 看到什麼 | 處理方式 |
 |---|---|
-| `ram` | 關閉不用的程式。若工作實際用量不大，可調低該類型的 `ram_mb` |
-| `cpu` | 其他工作正在執行，稍後再試或加上 `--wait 10m` |
-| `disk` | 清理系統磁碟；低於 4 GB 時會停發所有名額 |
+| `ram` 的數字很小 | 關閉不用的程式。若工作實際用量不大，可調低該類型的 `ram_mb` |
+| `cpu` 的數字很小，或 `cpu brake is on` | 電腦正忙，稍後再試或加上 `--wait 10m` |
+| 開頭是 `disk` | 清理系統磁碟；低於 4 GB 時會停發所有名額 |
 | `all 4 were required` | 命令的並發數寫死了。把它改成 `__SLOTS__`，有幾個名額就先用幾個 |
 
 ### Claude 開始頻繁詢問權限
