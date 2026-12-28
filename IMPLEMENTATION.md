@@ -1,5 +1,7 @@
 # pacer 實作規格
 
+**繁體中文** · [English](./IMPLEMENTATION.en.md) · [回到 README](./README.md)
+
 本文件是架構、演算法與介面的契約。產品範圍與驗收標準見 [PRD.md](./PRD.md)。
 
 > **給實作 Agent**：整合第三方套件前，先用 `go doc` 確認已安裝版本的 API，不要憑記憶猜測方法名稱。改變本文件的公式、預設值或 JSON 欄位時，須同步更新範例與測試。

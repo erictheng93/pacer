@@ -1,5 +1,7 @@
 # pacer
 
+**繁體中文** · [English](./README.en.md) · [我該下載哪個版本？](#下載執行檔)
+
 > **Local resource pacing for AI coding agents.**  
 > 給本機 AI 編程智能體用的跨平台「配速員」：採樣硬體餘量、以確定性演算法計算並發額度，並透過短效租約（Lease）避免多個 Agent 同時搶用資源。
 
@@ -31,7 +33,7 @@
 
 > `pacer` 是協調工具，不會終止行程，也無法限制沒有申請租約的程式。hook 只能擋下 Agent 直接執行、而且認得出來的命令。
 
-> 目前為**試用階段**，指令與設定仍可能變動。
+> 目前為 **v0.1.0 試用版**，指令與設定仍可能變動。
 
 **第一次使用？** 請看[使用手冊](./docs/USER_MANUAL.md)，從安裝程式到加上 plugin，一步一步說明。
 
@@ -41,12 +43,25 @@
 
 ### 下載執行檔
 
-從 [Releases](https://github.com/erictheng93/pacer/releases/latest) 下載對應平台的檔案，改名為 `pacer`（Windows 為 `pacer.exe`）並放入 `PATH`。macOS 與 Linux 還需執行 `chmod +x pacer`。
+**我該下載哪個版本？** 點選檔名即可下載最新版。一般 Intel 和 AMD 電腦都選 `amd64`（x64）。目前只提供 64 位元版本。
 
-執行檔**沒有 Windows 或 macOS 的發行者簽章**，系統可能會警告。請先確認檔案確實由本倉庫的原始碼建置（需要 [GitHub CLI](https://cli.github.com/)），也可以比對 `SHA256SUMS`：
+| 作業系統 | 處理器 | 下載檔案 |
+|---|---|---|
+| Windows | Intel / AMD (x64) | [`pacer-windows-amd64.exe`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-windows-amd64.exe) |
+| Windows | ARM64 (Snapdragon) | [`pacer-windows-arm64.exe`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-windows-arm64.exe) |
+| macOS | Apple silicon (M1, M2, …) | [`pacer-darwin-arm64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-darwin-arm64) |
+| macOS | Intel | [`pacer-darwin-amd64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-darwin-amd64) |
+| Linux | Intel / AMD (x86_64) | [`pacer-linux-amd64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-linux-amd64) |
+| Linux | ARM64 (aarch64) | [`pacer-linux-arm64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-linux-arm64) |
+
+不確定處理器型號？請看[如何確認電腦架構](./docs/USER_MANUAL.md#如何確認電腦架構)。也可到 [Releases](https://github.com/erictheng93/pacer/releases/latest) 查看所有檔案與校驗碼。
+
+將下載的檔案改名為 `pacer`（Windows 為 `pacer.exe`）並放入 `PATH`。macOS 與 Linux 還需執行 `chmod +x pacer`。
+
+執行檔**沒有 Windows 或 macOS 的發行者簽章**，系統可能會警告。請先確認檔案確實由本倉庫的原始碼建置（需要 [GitHub CLI](https://cli.github.com/)），也可以比對 `SHA256SUMS`。請把下列範例中的檔名換成你下載的檔案名稱。
 
 ```bash
-gh attestation verify <下載的檔案> --repo erictheng93/pacer
+gh attestation verify pacer-windows-amd64.exe --repo erictheng93/pacer
 ```
 
 確認後再允許執行：
@@ -66,7 +81,7 @@ go build ./cmd/pacer
 
 這會在目前目錄產生 `pacer`（Windows 為 `pacer.exe`）。請將它放入 `PATH`。
 
-不要使用 `go install ...@latest`：版本號曾重新編排，Go 的模組快取仍保留舊編號的程式。
+版本號曾重新編排，Go 模組快取可能仍保留舊程式。請使用上方的執行檔或從原始碼編譯，避免使用 `go install ...@v0.1.0` 或 `go install ...@latest`。
 
 一次建置六個平台的執行檔（需要 `make`）：
 
@@ -214,7 +229,7 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 - [使用手冊](./docs/USER_MANUAL.md)：安裝程式與 plugin、日常使用與疑難排解
 - [PRD.md](./PRD.md)：產品需求與驗收標準
 - [IMPLEMENTATION.md](./IMPLEMENTATION.md)：架構、演算法與介面契約
-- [docs/agents/](./docs/agents/)：Agent 規則範本與 MCP 設定範例
+- [Agent 規則範本](./docs/agents/AGENTS.md)、[技能範本](./plugins/pacer/skills/pacer/SKILL.md)與 [MCP 設定範例](./docs/agents/mcp-configs.md)
 - [plugins/pacer/](./plugins/pacer/)：各 Agent 的 plugin
 
 ## 授權

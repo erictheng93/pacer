@@ -1,9 +1,13 @@
 # pacer 使用手冊
 
+**繁體中文** · [English](./USER_MANUAL.en.md) · [回到 README](../README.md)
+
 這份手冊教你把 pacer 裝到電腦上，並接到自己的專案，讓 AI Agent 不會同時開太多工作而拖垮電腦。照著做約需 10 分鐘，不需要會寫程式。
 
 - [pacer 會做什麼](#pacer-會做什麼)
 - [步驟 1：安裝 pacer](#步驟-1安裝-pacer)
+  - [我該下載哪個版本？](#我該下載哪個版本)
+  - [如何確認電腦架構](#如何確認電腦架構)
 - [步驟 2：安裝 plugin](#步驟-2安裝-plugin)
 - [步驟 3：確認有生效](#步驟-3確認有生效)
 - [步驟 4：把規則寫進專案（建議）](#步驟-4把規則寫進專案建議)
@@ -39,13 +43,36 @@ Claude 改成執行：pacer run --task cpu_heavy --count 4 -- go test -p __SLOTS
 
 ## 步驟 1：安裝 pacer
 
-> **請從 [Releases](https://github.com/erictheng93/pacer/releases/latest) 下載最新版。** 早期的測試版沒有 hook 功能，接上後 Agent 會連一般命令都無法執行。
+> **請從 [Releases](https://github.com/erictheng93/pacer/releases/latest) 下載重新編號後的 v0.1.0 試用版。** 若你曾安裝早期測試版，即使版本號相同或更高，也請先更新。舊程式可能沒有 hook 功能，接上後會擋下所有命令。
 
 plugin 不包含 pacer 程式本身，所以這一步不能省略。
 
+### 我該下載哪個版本？
+
+每台電腦只需安裝一次。點選下表的檔名，將檔案存入「下載」資料夾，保留原檔名。也可以到 [Releases](https://github.com/erictheng93/pacer/releases/latest) 的 **Assets** 選擇同名檔案。
+
+| 作業系統 | 處理器 | 下載檔案 |
+|---|---|---|
+| Windows | Intel / AMD (x64) | [`pacer-windows-amd64.exe`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-windows-amd64.exe) |
+| Windows | ARM64 (Snapdragon) | [`pacer-windows-arm64.exe`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-windows-arm64.exe) |
+| macOS | Apple silicon (M1, M2, …) | [`pacer-darwin-arm64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-darwin-arm64) |
+| macOS | Intel | [`pacer-darwin-amd64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-darwin-amd64) |
+| Linux | Intel / AMD (x86_64) | [`pacer-linux-amd64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-linux-amd64) |
+| Linux | ARM64 (aarch64) | [`pacer-linux-arm64`](https://github.com/erictheng93/pacer/releases/latest/download/pacer-linux-arm64) |
+
+`amd64` 就是 x64（x86-64），Intel 和 AMD 處理器都適用。`darwin` 代表 macOS。目前只提供 64 位元版本。
+
+### 如何確認電腦架構
+
+- **Windows**：開啟「設定」→「系統」→「關於」，查看「裝置規格」的[系統類型](https://support.microsoft.com/en-us/windows/experience/compatibility/32-bit-and-64-bit-windows-frequently-asked-questions)。確認是 64 位元作業系統後，x64 處理器選 `amd64`，ARM 處理器選 `arm64`。
+- **macOS**：從左上角 Apple 選單開啟[關於這台 Mac](https://support.apple.com/en-us/116943)。看到 Apple 晶片選 `arm64`，看到 Intel 處理器選 `amd64`。
+- **Linux**：在終端機執行 `uname -m`。看到 `x86_64` 選 `amd64`，看到 `aarch64` 或 `arm64` 選 `arm64`。
+
+執行或解除封鎖前，請先[確認下載檔案的來源](../README.md#下載執行檔)。
+
 ### Windows
 
-1. 到 [Releases 頁面](https://github.com/erictheng93/pacer/releases/latest)下載 `pacer-windows-amd64.exe`（ARM 電腦選 `arm64`）。
+1. 確認「下載」資料夾裡有剛下載的檔案。若使用 ARM 電腦，請把下面的 `pacer-windows-amd64.exe` 改成 `pacer-windows-arm64.exe`。
 2. 在 PowerShell 執行以下命令，把它放進固定的資料夾，並改名為 `pacer.exe`：
 
    ```powershell
@@ -70,13 +97,18 @@ plugin 不包含 pacer 程式本身，所以這一步不能省略。
 
 ### macOS 與 Linux
 
-下載對應的檔案（Apple 晶片的 Mac 選 `pacer-darwin-arm64`，Intel Mac 選 `pacer-darwin-amd64`，一般 Linux 選 `pacer-linux-amd64`），再執行：
+下例使用 Apple 晶片的 Mac。請把 `pacer-darwin-arm64` 換成上表中你下載的檔名。在終端機執行：
 
 ```bash
 mkdir -p ~/.local/bin
 mv ~/Downloads/pacer-darwin-arm64 ~/.local/bin/pacer   # 檔名換成你下載的
 chmod +x ~/.local/bin/pacer
-xattr -d com.apple.quarantine ~/.local/bin/pacer       # 只有 macOS 需要；顯示 No such xattr 可以忽略
+```
+
+只有 macOS 需要再執行以下命令。若顯示 `No such xattr` 可忽略。
+
+```bash
+xattr -d com.apple.quarantine ~/.local/bin/pacer
 ```
 
 如果下一步顯示找不到 `pacer`，請把 `export PATH="$HOME/.local/bin:$PATH"` 加到 `~/.zshrc`（macOS）或 `~/.bashrc`（多數 Linux），再重新開啟終端機。
@@ -85,10 +117,11 @@ xattr -d com.apple.quarantine ~/.local/bin/pacer       # 只有 macOS 需要；�
 
 ```text
 pacer version
+pacer hook --help
 pacer doctor
 ```
 
-第一行應顯示 `pacer v0.1.0` 或更新的版本；第二行的結果不應出現 `[fail]`。
+目前試用版會顯示 `pacer v0.1.0`。請確認第二個指令的說明中列出 `pacer hook`，且 `pacer doctor` 沒有顯示 `[fail]`。
 
 ## 步驟 2：安裝 plugin
 
@@ -261,6 +294,8 @@ python adoption.py --hook 7
 
 已經安裝 plugin 的人請跳過這一節。以下只適用於 Claude Code，適合想把設定跟專案放在一起，或公司不允許安裝 plugin 的情況。
 
+只想在幾個專案啟用，就在每個專案重複以下設定並依步驟 3 驗證。想一次套用到自己的所有專案，請改用[個人全域設定](#要放在哪個檔案)，並移除重複的專案設定。
+
 在專案的**最上層資料夾**（通常是有 `.git` 的那一層），找到或建立這個檔案：
 
 ```text
@@ -352,12 +387,12 @@ python adoption.py --hook 7
 | 檔案 | 影響範圍 | 適合 |
 |---|---|---|
 | `專案/.claude/settings.local.json` | 你、這個專案 | **剛開始試用** |
-| `專案/.claude/settings.json` | 整個團隊、這個專案 | 團隊都已安裝 v0.1.0 以上 |
+| `專案/.claude/settings.json` | 整個團隊、這個專案 | 團隊都已安裝新版並確認支援 hook |
 | `~/.claude/settings.json` | 你、所有專案 | 試用滿意之後 |
 
 Windows 的 `~` 是 `C:\Users\你的帳號`。同一個 hook 只要放在一個地方，重複設定會重複計數。
 
-放進團隊共用的設定前，請確認每個人的 `pacer version` 都在 v0.1.0 以上：沒安裝的人會一直看到錯誤訊息，**裝了早期測試版的人則會無法執行任何命令**。
+放進團隊共用的設定前，請每個人執行 `pacer hook --help`，確認支援 hook。沒安裝的人會一直看到錯誤訊息，**沒有 hook 功能的舊程式則可能擋下所有命令**。
 
 ## 常見問題
 

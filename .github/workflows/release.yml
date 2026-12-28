@@ -1,4 +1,4 @@
-# Pushing a version tag publishes a release. Its notes are the tag's message.
+# Put the download guide before the annotated tag's release notes.
 name: Release
 on:
   push:
@@ -29,4 +29,10 @@ jobs:
       - uses: actions/attest@v4
         with:
           subject-path: dist/pacer-*
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "pacer $GITHUB_REF_NAME" --notes-from-tag
+      - name: Publish release with download guide
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat .github/release-downloads.md > "$notes"
+          printf '\n---\n\n' >> "$notes"
+          git tag --list "$GITHUB_REF_NAME" --format='%(contents:subject)%0a%0a%(contents:body)' >> "$notes"
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "pacer $GITHUB_REF_NAME" --notes-file "$notes"

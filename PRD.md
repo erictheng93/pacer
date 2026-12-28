@@ -1,5 +1,7 @@
 # pacer 產品需求文件（PRD）
 
+**繁體中文** · [English](./PRD.en.md) · [回到 README](./README.md)
+
 本文件定義「要做什麼、做到什麼程度」。公式、預設值與介面契約以 [IMPLEMENTATION.md](./IMPLEMENTATION.md) 為準。
 
 ## 1. 產品背景與核心問題
