@@ -81,7 +81,7 @@ go build ./cmd/pacer
 
 這會在目前目錄產生 `pacer`（Windows 為 `pacer.exe`）。請將它放入 `PATH`。
 
-版本號曾重新編排，Go 模組快取可能仍保留舊程式。請使用上方的執行檔或從原始碼編譯，避免使用 `go install ...@v0.1.0` 或 `go install ...@latest`。
+**目前不支援 `go install`。** 版本號曾重新編排，Go 模組 proxy 仍保留舊程式，因此不論指定哪個版本或 `@latest`，都可能裝到舊版。請使用上方的執行檔或從原始碼編譯。
 
 一次建置六個平台的執行檔（需要 `make`）：
 

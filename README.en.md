@@ -72,7 +72,7 @@ go build ./cmd/pacer
 
 Add the resulting `pacer` or `pacer.exe` to your `PATH`.
 
-After renumbering, Go module caches may still serve earlier builds. Use a release binary or build from source. Avoid `go install ...@v0.1.0` and `go install ...@latest`.
+**`go install` is not supported for now.** Versions were renumbered, and the Go module proxy still serves the earlier code, so any version, including `@latest`, may install an old build. Use a release binary or build from source.
 
 To build all six binaries with Make, run the following command.
 
