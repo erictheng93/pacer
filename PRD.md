@@ -126,6 +126,6 @@ Agent 執行長時間的阻塞命令時，通常無法同時呼叫續租工具�
 | A2、A3、A6、A7、A8、A11 | 通過 | `tests/` 的端到端測試，CI 在三個平台執行 |
 | A4、A5、A12 | 通過 | `internal/broker` 的單元測試 |
 | A9 | 通過 | 在 Windows 上實際使用 Claude Code（MCP `stdio`）與 Codex（CLI） |
-| A10 | **部分完成** | 只量測過一台 Windows：閒置 5 分鐘後記憶體 12.3 MB，額度查詢 P99 0.57 ms。macOS 與 Linux 實機尚未量測 |
+| A10 | **部分完成** | 閒置 5 分鐘後，Windows 記憶體 12.3 MB、額度查詢 P99 0.57 ms；macOS（arm64、10 核心）記憶體 13.5 MB、CPU 0.054%、P99 0.16 ms，冷啟動 1.4 秒。Linux 實機尚未量測 |
 
 尚未驗證：系統休眠後恢復、Windows 主控台的實際 Ctrl+C，以及 `mem_heavy` 與 `io_heavy` 的任務成本。plugin 的擋下與改正流程已在 Claude Code、Codex CLI 與 Antigravity CLI 實測（皆為 Windows）；Kimi Code、Antigravity 桌面版與 IDE 尚未實測。

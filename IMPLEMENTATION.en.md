@@ -699,4 +699,4 @@ CI runs `go test ./...` on Windows, macOS and Linux and `go test -race ./...` on
 | M4 MCP and templates | Four tools and `docs/agents/` | MCP tests, A2, A9 |
 | M5 Release | Six builds, CI, profile calibration and hardware measurements | A1, A10 |
 
-Pass each milestone's tests, including race detection, before proceeding. M1 through M4 are complete. M5 still needs physical macOS and Linux measurements and calibration of `mem_heavy` and `io_heavy`. See [acceptance status](./PRD.en.md#acceptance-status).
+Pass each milestone's tests, including race detection, before proceeding. M1 through M4 are complete. M5 still needs a physical Linux measurement and calibration of `mem_heavy` and `io_heavy`. See [acceptance status](./PRD.en.md#acceptance-status).

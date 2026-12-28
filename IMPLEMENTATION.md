@@ -698,4 +698,4 @@ CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；至少在 Linux 執行
 | M4 MCP 與範本 | 四個 Tool、`docs/agents/` | MCP 測試；A2、A9 |
 | M5 發行 | 六平台建置、CI、Profile 校準、實機量測 | A1、A10 |
 
-每個里程碑的測試（含 `-race`）通過後，才進入下一個。M1 至 M4 已完成；M5 尚缺 macOS 與 Linux 的實機量測，以及 `mem_heavy` 與 `io_heavy` 的校準。驗收進度見 [PRD.md](./PRD.md#驗收進度)。
+每個里程碑的測試（含 `-race`）通過後，才進入下一個。M1 至 M4 已完成；M5 尚缺 Linux 的實機量測，以及 `mem_heavy` 與 `io_heavy` 的校準。驗收進度見 [PRD.md](./PRD.md#驗收進度)。

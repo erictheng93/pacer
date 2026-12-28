@@ -126,6 +126,6 @@ An agent blocked on a long command often cannot renew its lease. The lease can e
 | A2, A3, A6, A7, A8, A11 | Passed | End-to-end tests in `tests/` run on all three CI platforms |
 | A4, A5, A12 | Passed | Unit tests in `internal/broker` |
 | A9 | Passed | Claude Code (MCP `stdio`) and Codex (CLI) on Windows |
-| A10 | **Partial** | One Windows machine measured 12.3 MB after five idle minutes and 0.57 ms P99 for budget queries. Physical macOS and Linux measurements are pending. |
+| A10 | **Partial** | After five idle minutes, a Windows machine measured 12.3 MB and 0.57 ms P99 for budget queries. A macOS machine (arm64, 10 cores) measured 13.5 MB, 0.054% CPU and 0.16 ms P99, with a 1.4 s cold start. A physical Linux measurement is pending. |
 
 Sleep and resume, real Windows console Ctrl+C and task costs for `mem_heavy` and `io_heavy` remain unverified. The plugin blocked commands and agents corrected them in Windows trials with Claude Code, Codex CLI and Antigravity CLI. Kimi Code, Antigravity Desktop and the Antigravity IDE remain untested.
