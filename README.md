@@ -168,7 +168,7 @@ pacer lease release --id <LEASE_ID> --json
 4. `pacer run` 等待逾時（訊息含 `no slots after waiting`）代表目前沒有名額：稍後再試或告知使用者，**不得**直接執行命令。若命令無法使用 `__SLOTS__`，則 `<n>` 必須等於命令的並發數，逾時就把兩者一起減半再試。
 5. 工作完成或失敗後，立即釋放手動申請的租約。
 6. 只有在 pacer 本身無法使用時（不是額度不足），才以並發數 1 執行，並告知使用者。
-7. 命令被 pacer 的 hook 擋下時，依訊息改用 `pacer run` 重新執行。只有在它確實不是編譯、測試或型別檢查時，才加上 `PACER_SKIP=wrong-match`。
+7. 命令被 pacer 的 hook 擋下時，依訊息改用 `pacer run` 重新執行。只有在它確實不是編譯、測試、型別檢查或 lint 時，才加上 `PACER_SKIP=wrong-match`。
 ```
 
 ---
@@ -215,7 +215,7 @@ Daemon 閒置 30 分鐘後會自動結束，之後要在沙箱外再執行一次
 
 需要 Claude Code 2.1.275 以上。較舊的版本，以及 Codex、Antigravity 與 Kimi Code 的安裝方式，見[使用手冊](./docs/USER_MANUAL.md#步驟-2安裝-plugin)。
 
-`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試與型別檢查會被擋下，並告訴 Agent 正確寫法。plugin 包含這個 hook 與一份使用說明（skill）。
+`AGENTS.md` 只是請 Agent 配合，Agent 仍可能忘記。`pacer hook` 會在命令執行前檢查：沒有透過 `pacer run` 的編譯、測試、型別檢查與 ESLint 會被擋下，並告訴 Agent 正確寫法。plugin 包含這個 hook 與一份使用說明（skill）。
 
 - `pacer stats` 會顯示各專案在權限確認前嘗試使用 pacer 的比例、擋下與略過的次數。
 - `python scripts/adoption.py --hook` 列出被擋下或略過的原始命令，用來檢查是否誤擋。

@@ -10,7 +10,7 @@ Get a pacer lease before starting parallel agents, builds or large test suites.
 4. If `pacer run` reports `no slots after waiting`, retry later or tell the user. Never bypass pacer on a timeout. If the command cannot use `__SLOTS__`, match `--count` to its fixed worker count. On timeout, halve both together and retry with at least one worker.
 5. Release manual leases immediately on completion or failure.
 6. Only if pacer itself is unavailable, run one worker and tell the user why. A shortage of slots requires waiting.
-7. If the hook blocks a command, follow its instructions and retry with `pacer run`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests and type checks.
+7. If the hook blocks a command, follow its instructions and retry with `pacer run`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests, type checks and linting.
 
 | Task type | Use for |
 |---|---|

@@ -26,6 +26,7 @@ var limits = map[string]workerLimit{
 	"vitest":     {"--maxWorkers=__SLOTS__", []string{"--maxWorkers"}, true},
 	"jest":       {"--maxWorkers=__SLOTS__", []string{"--maxWorkers", "-w"}, true},
 	"playwright": {"--workers=__SLOTS__", []string{"--workers", "-j"}, true},
+	"turbo":      {"--concurrency=__SLOTS__", []string{"--concurrency"}, true},
 	"pytest":     {"-n __SLOTS__ (pytest-xdist only)", []string{"-n", "--numprocesses"}, false},
 }
 
@@ -102,6 +103,9 @@ func (l workerLimit) workers(args []string) (int, bool) {
 
 func example(rule string) string {
 	name, _, _ := strings.Cut(rule, " ")
+	if rule == "docker run" {
+		return "--count 4 -- docker run --cpus=__SLOTS__ <the rest of the same command>"
+	}
 	switch name {
 	case "vue-tsc":
 		return "--count 2 -- <the same vue-tsc command>"
@@ -111,7 +115,7 @@ func example(rule string) string {
 		return "--count 4 -- npx vitest run " + limits[name].hint + " ..."
 	case "jest":
 		return "--count 4 -- npx jest " + limits[name].hint + " ..."
-	case "cmake", "gradle":
+	case "cmake", "gradle", "turbo":
 		return "--count 4 -- <the same command> " + limits[name].hint
 	case "pytest":
 		return "-- <the same pytest command>\nIf using pytest-xdist, pass --count 4 before -- and -n __SLOTS__ to pytest."

@@ -33,7 +33,29 @@ func TestInspectCommand(t *testing.T) {
 		{`& "C:\Program Files\Go\bin\go.exe" test ./...`, "blocked", "go test"},
 		{"cat <<'EOF' > a.txt\nit's text\nEOF\ngo test ./...", "blocked", "go test"},
 
+		// Inside scripts, shells and containers.
+		{"bash $S/slot.sh pnpm exec vitest run 2>&1 | tail", "blocked", "vitest"},
+		{"./slot.sh pnpm run typecheck", "blocked", "pnpm typecheck"},
+		{"timeout 90 bash -lc 'cd apps/api && pnpm exec vitest run' </dev/null", "blocked", "vitest"},
+		{`bash slot.sh bash -c "cd x; bash -c \"go test ./...\""`, "blocked", "go test"},
+		{`docker run --rm -v "D:/x:/src:ro" -w /src -e A=1 golang:1.26 go test -race ./...`, "blocked", "docker run"},
+		{"docker run --rm rust:1 sh -c 'cargo fmt --check && cargo clippy'", "blocked", "docker run"},
+		{"docker compose exec app php artisan test", "blocked", "docker exec"},
+		{"wsl -d Ubuntu-22.04 -- bash -lc 'make -j8'", "blocked", "wsl"},
+		{"node --max-old-space-size=4096 node_modules/typescript/bin/tsc", "blocked", "tsc"},
+		{"node $W/node_modules/vitest/vitest.mjs run", "blocked", "vitest"},
+		{"php -d memory_limit=1G artisan test --filter=A", "blocked", "artisan test"},
+		{"php vendor/bin/phpunit; vendor/bin/phpstan analyse", "blocked", "phpunit"},
+		{"bunx eslint .", "blocked", "eslint"},
+		{"pnpm exec turbo run lint typecheck --affected", "blocked", "turbo typecheck"},
+
 		// Text that only mentions them.
+		{"bash slot.sh; bash -n build.sh; bash deploy.sh test", "", ""},
+		{"docker run -d --name jest -p 80:80 nginx", "", ""},
+		{"docker exec db psql -c 'select 1'; docker run jest", "", ""},
+		{"wsl -l -v; wsl -d Ubuntu -- which go make", "", ""},
+		{"node make.js build; node -e \"require('jest')\"", "", ""},
+		{"php artisan migrate; cat phpunit.xml eslint.config.js", "", ""},
 		{`git commit -m "fix: go test ./... && npm test"`, "", ""},
 		{"git commit -m \"$(cat <<'EOF'\nsay \"hi\"\ngo test ./...\nEOF\n)\"", "", ""},
 		{"$m = @'\ngo test ./...\n'@\ngit commit -m $m", "", ""},
@@ -53,6 +75,11 @@ func TestInspectCommand(t *testing.T) {
 		{`C:\bin\pacer.exe run --task io_heavy -- ./slow.sh`, "paced", "other"},
 		{"pacer run --task cpu_heavy -- go build ./... && go test ./...", "blocked", "go test"},
 		{"pacer stats; pacer lease list", "", ""},
+		{"pacer run --task cpu_heavy -- bash -c 'cd x && go test ./...'", "paced", "go test"},
+		{"bash -c 'pacer run --task cpu_heavy -- go test ./...'", "paced", "go test"},
+		{"bash slot.sh pacer run --task cpu_heavy -- go test ./...", "paced", "go test"},
+		{"pacer run --task cpu_heavy --count 4 -- docker run --cpus=__SLOTS__ golang go test ./...", "paced", "docker run"},
+		{"PACER_SKIP=wrong-match bash -c 'go test ./...'", "skipped", "go test"},
 		{"PACER_SKIP=wrong-match go test ./...", "skipped", "go test"},
 		{"$env:PACER_SKIP='wrong-match'; go test ./...", "skipped", "go test"},
 	} {
@@ -63,6 +90,14 @@ func TestInspectCommand(t *testing.T) {
 	}
 	if _, _, reason := inspectCommand("PACER_SKIP=wrong-match go test"); reason != "wrong-match" {
 		t.Errorf("skip reason %q", reason)
+	}
+}
+
+// pacer run passes the arguments that it is about to execute.
+func TestUnwrapLeavesTheArgumentsAlone(t *testing.T) {
+	argv := []string{"node", "node_modules/vitest/vitest.mjs", "run"}
+	if got := heavy(unwrap(argv)); got != "vitest" || argv[1] != "node_modules/vitest/vitest.mjs" {
+		t.Errorf("%q, %q", got, argv)
 	}
 }
 
@@ -202,6 +237,9 @@ func TestHookSpeaksAntigravity(t *testing.T) {
 // One vue-tsc was measured at 1.1 GB, about two slots.
 func TestDenialReservesEnoughForVueTsc(t *testing.T) {
 	if s := denial("vue-tsc"); !strings.Contains(s, "--count 2 -- <the same vue-tsc command>") {
+		t.Error(s)
+	}
+	if s := denial("docker run"); !strings.Contains(s, "docker run --cpus=__SLOTS__ <the rest") {
 		t.Error(s)
 	}
 	for _, rule := range []string{"go test", "make", "vitest", "pytest", "vue-tsc"} {

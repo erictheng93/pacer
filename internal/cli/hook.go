@@ -107,7 +107,7 @@ func denial(rule string) string {
 		"--count is the most workers you want. Write __SLOTS__ literally where the command takes their number: pacer replaces it with the slots it gets, which may be fewer. "+
 		"With a fixed number instead, the command waits until all of them are free. "+
 		"Exit code 124 means no slots were free: try again later, do not bypass pacer.\n"+
-		"If this is not a build, test or type check, prefix the command with PACER_SKIP=wrong-match "+
+		"If this is not a build, test, type check or lint, prefix the command with PACER_SKIP=wrong-match "+
 		"(PowerShell: $env:PACER_SKIP='wrong-match'; ...). It is recorded.", rule, hint)
 }
 
@@ -116,6 +116,7 @@ var (
 	assignment   = regexp.MustCompile(`^\w+=`)
 	duration     = regexp.MustCompile(`^[\d.]+[smhd]?$`)
 	heavyScript  = regexp.MustCompile(`^(build|test|type-?check)([:-].*)?$`)
+	shellCommand = regexp.MustCompile(`^-[a-z]*c$`)
 	heavyTarget  = regexp.MustCompile(`^(all|build|test|check|-j.*|--jobs.*)$`)
 )
 
@@ -123,9 +124,10 @@ var (
 // in it is heavy.
 //
 // ponytail: this splits the command roughly instead of parsing two shells. It
-// does not look into scripts, functions, bash -c or $(...) within quotes.
+// does not look into script files, functions, powershell -Command or $(...)
+// within quotes.
 func inspectCommand(command string) (outcome, rule, reason string) {
-	for _, words := range splitCommands(command) {
+	for _, words := range expand(splitCommands(command)) {
 		if m := skipVariable.FindStringSubmatch(strings.Join(words, " ")); m != nil {
 			outcome, reason = protocol.HookSkipped, m[1]
 		}
@@ -134,9 +136,7 @@ func inspectCommand(command string) (outcome, rule, reason string) {
 			if rule == "" {
 				rule = "other"
 				if i := slices.Index(words, "--"); i >= 0 {
-					if r := heavy(unwrap(words[i+1:])); r != "" {
-						rule = r
-					}
+					rule = cmp.Or(anyHeavy(words[i+1:]), rule)
 				}
 			}
 			if outcome == "" {
@@ -155,6 +155,36 @@ func inspectCommand(command string) (outcome, rule, reason string) {
 		return "", "", "" // PACER_SKIP on a command that is not heavy
 	}
 	return outcome, rule, reason
+}
+
+// expand adds the commands that bash -c and the like run.
+func expand(commands [][]string) [][]string {
+	var all [][]string
+	for _, words := range commands {
+		all = append(all, words)
+		words = unwrap(words)
+		if len(words) == 0 || !isShell(program(words[0])) {
+			continue
+		}
+		if i := slices.IndexFunc(words, shellCommand.MatchString); i > 0 && i+1 < len(words) {
+			all = append(all, expand(splitCommands(words[i+1]))...)
+		}
+	}
+	return all
+}
+
+// anyHeavy names the first rule that a command, or one within it, matches.
+func anyHeavy(words []string) string {
+	for _, words := range expand([][]string{words}) {
+		if r := heavy(unwrap(words)); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+func isShell(name string) bool {
+	return name == "bash" || name == "sh" || name == "zsh"
 }
 
 func program(word string) string {
@@ -182,6 +212,12 @@ func unwrap(words []string) []string {
 	for len(words) > 0 {
 		rest := words[1:]
 		switch name := program(words[0]); name {
+		case "bash", "sh", "zsh":
+			script := dropFlags(rest)
+			if slices.ContainsFunc(rest[:len(rest)-len(script)], shellCommand.MatchString) {
+				return words
+			}
+			words = script[min(1, len(script)):] // the script may run its arguments
 		case "if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "nohup", "exec", "command", "env", "nice":
 			words = dropFlags(rest, "-n")
 		case "timeout":
@@ -208,8 +244,20 @@ func unwrap(words []string) []string {
 				return words
 			}
 			words = rest[i+1:]
+		case "php", "node":
+			rest = dropFlags(rest, "-d", "-c", "-r", "-e", "-p", "--require", "--import")
+			if len(rest) == 0 {
+				return nil
+			}
+			if name == "node" {
+				if !strings.Contains(rest[0], "node_modules") {
+					return words
+				}
+				rest = append([]string{strings.TrimSuffix(rest[0], path.Ext(rest[0]))}, rest[1:]...)
+			}
+			words = rest
 		default:
-			if !assignment.MatchString(words[0]) {
+			if !assignment.MatchString(words[0]) && !strings.HasSuffix(words[0], ".sh") {
 				return words
 			}
 			words = rest
@@ -251,7 +299,8 @@ func heavy(words []string) string {
 				return name + " " + m[1]
 			}
 		}
-	case "tsc", "vue-tsc", "vitest", "jest", "pytest", "webpack", "ninja", "mvn", "gradle":
+	case "tsc", "vue-tsc", "vitest", "jest", "pytest", "webpack", "ninja", "mvn", "gradle",
+		"phpunit", "pest", "paratest", "phpstan", "eslint":
 		return name
 	case "mvnw", "gradlew":
 		return strings.TrimSuffix(name, "w")
@@ -259,8 +308,19 @@ func heavy(words []string) string {
 		if sub("test") != "" {
 			return name
 		}
-	case "next", "vite", "turbo":
+	case "artisan":
+		return sub("test")
+	case "next", "vite":
 		return sub("build", "test")
+	case "turbo":
+		if sub("run") != "" {
+			args = args[1:]
+		}
+		for _, arg := range args {
+			if m := heavyScript.FindStringSubmatch(arg); m != nil {
+				return name + " " + m[1]
+			}
+		}
 	case "dotnet":
 		return sub("build", "test", "publish")
 	case "make":
@@ -275,7 +335,19 @@ func heavy(words []string) string {
 		if len(args) > 0 && (args[0] == "compose" || args[0] == "buildx") {
 			args = dropFlags(args[1:], "-f", "--file", "-p", "--project-name", "--env-file", "--profile")
 		}
+		if r := sub("run", "exec"); r != "" {
+			for i := 2; i < len(args); i++ {
+				// The command follows an image or a container, never a flag.
+				if !strings.HasPrefix(args[i-1], "-") && anyHeavy(args[i:]) != "" {
+					return r
+				}
+			}
+		}
 		return sub("build")
+	case "wsl":
+		if anyHeavy(dropFlags(args, "-d", "--distribution", "-u", "--user", "--cd")) != "" {
+			return name
+		}
 	}
 	return ""
 }

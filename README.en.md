@@ -157,7 +157,7 @@ Get a pacer lease before starting parallel agents, builds or large test suites.
 4. If `pacer run` reports `no slots after waiting`, retry later or tell the user. Never bypass pacer on a timeout. If the command cannot use `__SLOTS__`, match `--count` to its fixed worker count. On timeout, halve both together and retry with at least one worker.
 5. Release manual leases immediately on completion or failure.
 6. Only if pacer itself is unavailable, run one worker and tell the user why. A shortage of slots requires waiting.
-7. If the hook blocks a command, follow its instructions and retry with `pacer run`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests and type checks.
+7. If the hook blocks a command, follow its instructions and retry with `pacer run`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests, type checks and linting.
 ```
 
 ## Diagnostics and configuration
@@ -202,7 +202,7 @@ Install the pacer v0.1.0 trial release, then enter this command in Claude Code 2
 
 The plugin bundles the hook and a skill explaining how to use pacer. See [plugin installation](./docs/USER_MANUAL.en.md#step-2-install-the-plugin) for older Claude Code clients, Codex, Antigravity and Kimi Code. You can also [configure the Claude Code hook manually](./docs/USER_MANUAL.en.md#manual-hook-setup-for-claude-code).
 
-The hook checks commands before execution. It blocks recognized builds, tests and type checks that bypass `pacer run` and explains how to retry.
+The hook checks commands before execution. It blocks recognized builds, tests, type checks and ESLint that bypass `pacer run` and explains how to retry.
 
 - `pacer stats` shows attempted adoption before permission checks, blocks and skips per project.
 - `python scripts/adoption.py --hook` retrieves blocked and skipped commands for review.
