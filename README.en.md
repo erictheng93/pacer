@@ -62,7 +62,7 @@ Rename the binary to `pacer` (`pacer.exe` on Windows) and put it on your `PATH`.
 
 ### Build from source
 
-Use Go 1.26 or later. Go 1.21 and later can fetch the required toolchain automatically with the default `GOTOOLCHAIN=auto`.
+Use Go 1.26.12 or later. Go 1.21 and later can fetch the required toolchain automatically with the default `GOTOOLCHAIN=auto`.
 
 ```bash
 git clone https://github.com/erictheng93/pacer.git

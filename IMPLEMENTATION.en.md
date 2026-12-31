@@ -10,13 +10,13 @@ This document defines the architecture, algorithms and interface contracts. See 
 
 | Component | Choice |
 |---|---|
-| Go | 1.26 or later, `CGO_ENABLED=0` for releases |
+| Go | 1.26.12 or later, `CGO_ENABLED=0` for releases |
 | System metrics | `github.com/shirou/gopsutil/v4` |
 | MCP | Official `github.com/modelcontextprotocol/go-sdk`, imported only by `internal/mcpserver` |
 | System calls | `golang.org/x/sys` for file locks and background processes |
 | CLI, HTTP, JSON and logging | Standard packages `flag`, `net/http`, `encoding/json` and `log/slog` |
 
-The dependency requirements checked on December 24, 2026 set the minimum Go version. gopsutil v4.26.11 requires Go 1.26.0 and go-sdk v1.9.1 requires Go 1.25.0. See `go.mod` and `go.sum` for pinned dependencies and checksums.
+The dependency requirements checked on December 24, 2026 set the minimum Go version. gopsutil v4.26.11 requires Go 1.26.0 and go-sdk v1.9.1 requires Go 1.25.0. `go.mod` also names a patch release, because CI and the release workflow install exactly that version. Raise it when the standard library gets security fixes; CI checks this with `govulncheck`. See `go.mod` and `go.sum` for pinned dependencies and checksums.
 
 ## 2. Architecture
 
@@ -687,7 +687,7 @@ Keep the sampling interval fixed because it determines EMA and brake timing. The
 
 Integration tests start the daemon in the test process with `FakeProvider`, set `PACER_HOME` to a temporary directory and launch real CLI and MCP processes. The production binary offers no switch to enable fake metrics.
 
-CI runs `go test ./...` on Windows, macOS and Linux and `go test -race ./...` on at least Linux. Windows and Linux race detection requires CGO and a C compiler. Keep CGO enabled for that job. Developers without a C compiler must check the CI race result.
+The release workflow runs the same CI first and publishes only if every job passes. CI runs `go test ./...` on Windows, macOS and Linux and `go test -race ./...` on at least Linux. Windows and Linux race detection requires CGO and a C compiler. Keep CGO enabled for that job. Developers without a C compiler must check the CI race result.
 
 ## 12. Implementation sequence
 

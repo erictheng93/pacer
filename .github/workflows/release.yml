@@ -9,20 +9,24 @@ permissions:
   attestations: write
   artifact-metadata: write
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
   release:
+    needs: ci
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }} # keeps the annotated tag, which holds the notes
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: false # a release must not depend on what another run cached
       - run: test "v$(jq -r .version plugins/pacer/.claude-plugin/plugin.json)" = "$GITHUB_REF_NAME"
-      - run: go test ./...
       - run: make build-all VERSION="$GITHUB_REF_NAME"
       - run: ./dist/pacer-linux-amd64 version | grep -Fx "pacer $GITHUB_REF_NAME"
       - run: cd dist && sha256sum pacer-* > SHA256SUMS
