@@ -149,12 +149,12 @@ Avoid load average on every platform. On Windows, gopsutil can initially report 
 |---|---:|---:|---:|---|
 | `cpu_heavy` | 1.0 | 512 MB | Unlimited | Builds, bundling and computation |
 | `mem_heavy` | 1.0 | 3072 MB | 4 | Browser automation and memory-intensive JVM or Node.js tests |
-| `io_heavy` | 0.5 | 512 MB | 6 | Package installation, scans and heavy Git or disk operations |
+| `io_heavy` | 1.5 | 1024 MB | 6 | Package installation, scans and heavy Git or disk operations |
 | `agent_spawn` | 0.5 | 256 MB | 6 | Starting a subagent |
 
 `max_concurrency` caps the **sum across all active leases of a type**. Zero means unlimited.
 
-> We calibrated `cpu_heavy` on one Go project and measured only idle subagents for `agent_spawn`. The `mem_heavy` and `io_heavy` defaults remain uncalibrated. Measure TypeScript, Rust and C++ builds before choosing higher memory estimates or switching to `mem_heavy`.
+> We calibrated `cpu_heavy` on one Go project and `io_heavy` on package installs, and measured only idle subagents for `agent_spawn`. The `mem_heavy` default remains uncalibrated. Measure TypeScript, Rust and C++ builds before choosing higher memory estimates or switching to `mem_heavy`.
 
 **CPU workload measurements.** We built pacer itself with Go 1.26 and 24 logical cores, once per setting. N is the value in `go -p N`. Peak memory measures committed memory across the Windows process tree or anonymous memory in the Linux container.
 
@@ -169,6 +169,21 @@ Avoid load average on every platform. On Windows, gopsutil can initially report 
 | | 8 | 515 MB | 2.69 |
 
 One worker peaked at 425–524 MB. Additional workers added much less, making 512 MB per slot conservative for parallel builds. The estimate stays at one core per slot to cover spikes.
+
+**Package install measurements.** On Windows with 24 logical cores, we installed one set of dependencies from a lockfile (about 800 to 900 Node packages, or 160 for Composer) without install scripts. The table shows the median of three runs. Memory is the peak resident size of the process tree, unlike the committed memory above. Only about 2 to 5 GB were free at the time, so the values may be low.
+
+| Tool | Cache | Peak memory | Average cores |
+|---|---|---:|---:|
+| npm 12.2 | Empty | 449 MB | 2.28 |
+| | Filled | 1034 MB | 1.95 |
+| pnpm 10.26 | Empty | 1370 MB | 4.67 |
+| | Filled | 679 MB | 2.21 |
+| Bun 1.4 | Empty | 219 MB | 0.58 |
+| | Filled | 23 MB | 0.24 |
+| Composer 2.11 | Empty | 225 MB | 0.56 |
+| | Filled | 213 MB | 0.79 |
+
+One slot stands for one install. 1024 MB roughly covers npm and pnpm with a filled cache; pnpm exceeds it when downloading. The estimate of 1.5 cores is close to the average. With 2, a dual-core computer could never grant a slot after the reserve. Disk throughput was not measured, so the cap of six slots remains an estimate, as do the costs of file scans and Git operations.
 
 **Subagent measurements.** In one Windows run with Claude Code 2.1.358, three waiting subagents shared the parent process. Committed memory stayed at 328–343 MB with no discernible increase. The 256 MB allowance provides headroom for conversation growth and small commands.
 
@@ -642,8 +657,8 @@ All fields in `~/.pacer/config.json` are optional. The full defaults below prese
       "description": "大型瀏覽器自動化、JVM/Node 記憶體密集測試"
     },
     "io_heavy": {
-      "cpu_cores": 0.5,
-      "ram_mb": 512,
+      "cpu_cores": 1.5,
+      "ram_mb": 1024,
       "max_concurrency": 6,
       "description": "套件安裝、檔案掃描、大量 Git/磁碟讀寫"
     },
@@ -700,4 +715,4 @@ The release workflow runs the same CI first and publishes only if every job pass
 | M4 MCP and templates | Four tools and `docs/agents/` | MCP tests, A2, A9 |
 | M5 Release | Six builds, CI, profile calibration and hardware measurements | A1, A10 |
 
-Pass each milestone's tests, including race detection, before proceeding. M1 through M4 are complete. M5 still needs a physical Linux measurement and calibration of `mem_heavy` and `io_heavy`. See [acceptance status](./PRD.en.md#acceptance-status).
+Pass each milestone's tests, including race detection, before proceeding. M1 through M4 are complete. M5 still needs a physical Linux measurement and calibration of `mem_heavy`. See [acceptance status](./PRD.en.md#acceptance-status).

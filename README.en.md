@@ -6,7 +6,7 @@
 
 **Windows / macOS / Linux** · **Single executable** · **MCP + CLI + hook** · **Target idle memory below 30 MB**
 
-> **Trial release v0.1.0.** Commands and settings may change. We calibrated `cpu_heavy` on a Go project and measured `agent_spawn` with idle Claude Code subagents. Other task costs are estimates.
+> **Trial release v0.1.0.** Commands and settings may change. We calibrated `cpu_heavy` on a Go project and `io_heavy` on package installs, and measured `agent_spawn` with idle Claude Code subagents. Other task costs are estimates.
 
 ## Why use pacer?
 

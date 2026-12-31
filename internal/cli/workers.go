@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -36,13 +37,30 @@ func packageScript(name string) bool {
 	return name == "npm" || name == "pnpm" || name == "yarn" || name == "bun"
 }
 
+// installer names a command that installs packages. The hook lets these through,
+// so they are no rule of heavy; the run log tells them apart from "other".
+func installer(words []string) string {
+	if len(words) == 0 {
+		return ""
+	}
+	name := program(words[0])
+	switch name {
+	case "npm", "pnpm", "yarn", "bun", "composer", "pip", "uv":
+		if len(words) == 1 && name == "yarn" ||
+			len(words) > 1 && slices.Contains([]string{"install", "i", "ci", "add", "update", "sync"}, words[1]) {
+			return name + " install"
+		}
+	}
+	return ""
+}
+
 // Only known tool names and subcommands from heavy may enter the run log.
 // Even a file's basename or a package script suffix can identify a project.
 func (a *app) checkWorkers(argv []string, slots int) string {
 	words := unwrap(argv)
 	rule := heavy(words)
 	if rule == "" {
-		return "other"
+		return cmp.Or(installer(words), "other")
 	}
 	name, _, _ := strings.Cut(rule, " ")
 	if packageScript(name) {
