@@ -55,7 +55,7 @@ pacer run --task cpu_heavy --count 8 -- make -j__SLOTS__
 | Budget reports `limiting_factor: "capacity"` | Even one slot cannot fit on this machine. Stop retrying and tell the user. |
 | `lease_not_found` | The lease expired or the daemon restarted. Acquire a new lease. |
 | `invalid_argument` or `idempotency_key_conflict` | Correct the arguments using the error message. |
-| Hook blocks a command | Follow the instructions and use `pacer run` with the literal `__SLOTS__`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests and type checks. |
+| Hook blocks a command | Follow the instructions and use `pacer run` with the literal `__SLOTS__`. Use `PACER_SKIP=wrong-match` only for a false positive outside builds, tests, type checks and linting. |
 | pacer unavailable | Follow the fallback below. |
 
 ## When pacer is unavailable

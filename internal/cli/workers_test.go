@@ -38,6 +38,8 @@ func TestWorkerWarnings(t *testing.T) {
 		{"ninja", "ninja", "no verifiable"},
 		{"pytest -n auto", "pytest", "no verifiable"},
 		{"pytest -n 1", "pytest", ""},
+		{"npx turbo run build --concurrency=3", "turbo build", "3 workers"},
+		{"docker run --cpus=2 golang go test ./...", "docker run", ""},
 		{"npm run build:secret", "npm build", "underlying tool"},
 		{"private-secret -j99", "other", ""},
 		{"go test --help", "other", ""},

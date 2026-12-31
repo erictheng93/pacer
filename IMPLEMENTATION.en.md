@@ -568,7 +568,7 @@ Return the child's exit code once the command starts. Before launch use these co
 
 Read an agent's `PreToolUse` event from stdin and inspect `tool_input.command`.
 
-- Split the command line into commands. Remove wrappers such as `timeout`, `npx`, `pnpm exec` and environment assignments before matching program and subcommand. Ignore quoted text, comments and heredoc contents. Do not inspect commands inside custom scripts, shell functions, `bash -c` or `docker run`.
+- Split the command line into commands. Remove wrappers such as `timeout`, `npx`, `pnpm exec` and environment assignments before matching program and subcommand. Ignore quoted text, comments and heredoc contents. Also inspect the text of `bash -c` and commands handed to a script, such as `bash slot.sh pnpm test`. Heavy commands inside a container or WSL match the rule `docker run`, `docker exec` or `wsl`, because pacer must wrap the outer command. Do not read script files or inspect shell functions or `powershell -Command`.
 - To block a command, return `permissionDecision: "deny"` with instructions to retry. Rewriting would require `allow`, bypassing the agent's permission prompt.
 - To let a command through, print nothing so the usual permission checks still apply.
 - For Antigravity, read `toolCall.args.CommandLine`. Return `{"decision":"deny","reason":"..."}` for denials and `{}` to pass through. Empty output triggers an error in this client.

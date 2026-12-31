@@ -567,7 +567,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 
 從 stdin 讀取 Agent 的 `PreToolUse` 事件，檢查 `tool_input.command`。
 
-- **判斷**：將命令列拆成個別命令，移除 `timeout`、`npx`、`pnpm exec`、環境變數等外層後，再比對程式名稱與子命令。引號、註解與 heredoc 內的文字不算。不解析自訂腳本、shell 函式、`bash -c` 與 `docker run` 內的命令。
+- **判斷**：將命令列拆成個別命令，移除 `timeout`、`npx`、`pnpm exec`、環境變數等外層後，再比對程式名稱與子命令。引號、註解與 heredoc 內的文字不算。`bash -c` 的內容，以及交給腳本執行的命令（例如 `bash slot.sh pnpm test`）也會檢查。容器與 WSL 內的重型命令以 `docker run`、`docker exec` 或 `wsl` 為規則名稱，因為 pacer 必須包在外層。不讀取腳本檔案的內容，也不解析 shell 函式與 `powershell -Command`。
 - **擋下**：輸出 `permissionDecision: "deny"` 與正確寫法。不自動改寫命令，因為改寫須同時回傳 `allow`，會略過 Agent 的權限確認。
 - **放行**：不輸出任何內容，因此不影響原有的權限確認。
 - **Antigravity**：命令取自 `toolCall.args.CommandLine`；拒絕時輸出 `{"decision":"deny","reason":"..."}`，放行時輸出 `{}`，因為它會把空輸出視為錯誤。
