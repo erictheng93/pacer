@@ -10,13 +10,13 @@
 
 | 項目 | 選擇 |
 |---|---|
-| Go | 1.26 以上；發行版使用 `CGO_ENABLED=0` |
+| Go | 1.26.12 以上；發行版使用 `CGO_ENABLED=0` |
 | 系統指標 | `github.com/shirou/gopsutil/v4` |
 | MCP | 官方 `github.com/modelcontextprotocol/go-sdk`，只能由 `internal/mcpserver` 匯入 |
 | 系統呼叫 | `golang.org/x/sys`，用於檔案鎖與背景行程 |
 | CLI、HTTP、JSON、日誌 | 標準庫 `flag`、`net/http`、`encoding/json`、`log/slog` |
 
-Go 版本下限來自相依套件：2026-12-24 查得 gopsutil v4.26.11 要求 Go 1.26.0，go-sdk v1.9.1 要求 Go 1.25.0。版本由 `go.mod` 與 `go.sum` 鎖定。
+Go 版本下限來自相依套件：2026-12-24 查得 gopsutil v4.26.11 要求 Go 1.26.0，go-sdk v1.9.1 要求 Go 1.25.0。`go.mod` 另指定修補版本，因為 CI 與發行流程會安裝它所寫的版本；標準庫有安全修正時須一併調高，CI 以 `govulncheck` 檢查。版本由 `go.mod` 與 `go.sum` 鎖定。
 
 ## 2. 架構
 
@@ -686,7 +686,7 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
 
 整合測試在測試行程內以 `FakeProvider` 啟動 Daemon，將 `PACER_HOME` 指向暫存目錄，再執行真正的 CLI 與 MCP 行程連線。正式執行檔不提供切換假採集器的選項。
 
-CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；至少在 Linux 執行 `go test -race ./...`。Windows 與 Linux 的 race detector 需要 CGO 與 C 編譯器，因此該工作不設定 `CGO_ENABLED=0`。開發機沒有 C 編譯器時，以 CI 的 `-race` 結果為準，不得直接略過。
+CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；發行流程會先執行同一套 CI，全部通過才發行；至少在 Linux 執行 `go test -race ./...`。Windows 與 Linux 的 race detector 需要 CGO 與 C 編譯器，因此該工作不設定 `CGO_ENABLED=0`。開發機沒有 C 編譯器時，以 CI 的 `-race` 結果為準，不得直接略過。
 
 ## 12. 實作順序
 

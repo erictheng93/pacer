@@ -71,7 +71,7 @@ gh attestation verify pacer-windows-amd64.exe --repo erictheng93/pacer
 
 ### 自行編譯
 
-需要 Go 1.26 以上。Go 1.21 以上若保留預設的 `GOTOOLCHAIN=auto`，會自動下載所需的工具鏈。
+需要 Go 1.26.12 以上。Go 1.21 以上若保留預設的 `GOTOOLCHAIN=auto`，會自動下載所需的工具鏈。
 
 ```bash
 git clone https://github.com/erictheng93/pacer.git

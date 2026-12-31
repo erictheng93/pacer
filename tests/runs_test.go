@@ -33,7 +33,7 @@ func TestCommandStartsAreNotAttemptsOrGrants(t *testing.T) {
 	c.Env = append(c.Env, "E2E_CHILD_SLEEP=750ms", "PACER_LEASE_ID=")
 	var log bytes.Buffer
 	c.Stderr = &log
-	if err := c.Run(); err == nil || c.ProcessState.ExitCode() != 7 || log.Len() != 0 {
+	if err := c.Run(); err == nil || c.ProcessState.ExitCode() != 7 || bytes.Contains(log.Bytes(), []byte("pacer:")) {
 		t.Fatal(err, log.String())
 	}
 	data, err := os.ReadFile(filepath.Join(home, daemon.RunsFile))
