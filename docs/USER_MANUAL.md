@@ -268,7 +268,9 @@ pacer stats --days 7
 
 `BLOCKED` 和誤判不列入 `ADOPTION`。Hook 在權限確認前就會計入 `PACED`，而 `uses` 計算所有核發的租約，包含手動申請。開發版的 `recorded command starts`（JSON 的 `runs_started`）只計入成功啟動並留下紀錄的受管命令，包含之後執行失敗的命令。沿用外層租約的巢狀命令不重複計數。這三項的涵蓋範圍不同，不能相減推算遭拒次數。
 
-開發版將工具類別、核發名額和行程樹量測寫入 `~/.pacer/runs.jsonl`。舊紀錄無法回推啟動次數。記憶體峰值取自每 250 毫秒的 RSS 加總，可能重複計入共享頁面。取樣可能漏掉短命行程，也看不到外部 Docker 或 Gradle daemon 的工作。量測結果不會自動更改設定。
+開發版將任務類型、工具類別、核發名額和行程樹量測寫入 `~/.pacer/runs.jsonl`。舊紀錄無法回推啟動次數。記憶體峰值取自每 250 毫秒的 RSS 加總，可能重複計入共享頁面。取樣可能漏掉短命行程，也看不到外部 Docker 或 Gradle daemon 的工作。量測結果不會自動更改設定。
+
+有量測資料時，`measured per slot` 會依任務類型與工具列出每個名額的用量，單位和 `config.json` 中 `profiles` 的 `ram_mb`、`cpu_cores` 相同。`HIGHEST` 經常高於該類型的 `ram_mb` 時，先確認 worker 數沒有超過名額，再考慮調高設定或增加 `--count`。執行次數少時先別調整。
 
 想看被擋下的是哪些命令，需要安裝 Python，並下載本倉庫的 [`scripts/adoption.py`](../scripts/adoption.py)：
 

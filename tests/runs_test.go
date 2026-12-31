@@ -46,19 +46,20 @@ func TestCommandStartsAreNotAttemptsOrGrants(t *testing.T) {
 	}
 	var start, end protocol.RunEvent
 	if json.Unmarshal(lines[0], &start) != nil || json.Unmarshal(lines[1], &end) != nil ||
-		start.Event != "started" || start.Tool != "other" || start.GrantedCount != 3 || start.RunID == "" || start.RunID != end.RunID ||
+		start.Event != "started" || start.Tool != "other" || start.TaskType != "cpu_heavy" || start.GrantedCount != 3 || start.RunID == "" || start.RunID != end.RunID ||
 		end.Event != "finished" || end.Usage == nil || end.Usage.Samples == 0 || end.Usage.PeakRSSMB == nil || *end.Usage.PeakRSSMB <= 0 || end.Usage.CPUSeconds < 0 {
 		t.Fatal(string(data))
 	}
 	type counts struct {
 		Uses    int `json:"uses"`
 		Started int `json:"runs_started"`
+		Usage   []any
 		Hook    struct {
 			Paced int `json:"paced"`
 		} `json:"hook"`
 	}
 	s := decode[counts](t, run(t, home, "stats", "--json"))
-	if s.Hook.Paced != 4 || s.Uses != 2 || s.Started != 1 {
+	if s.Hook.Paced != 4 || s.Uses != 2 || s.Started != 1 || len(s.Usage) != 1 {
 		t.Fatal(s)
 	}
 }

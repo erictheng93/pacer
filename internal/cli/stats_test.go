@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,8 +84,55 @@ func TestStatsWithoutHistory(t *testing.T) {
 		t.Errorf("exit %d: %s", code, h.out)
 	}
 	h.run("stats", "--json")
-	if m := oneObject(t, h.out.String()); m["total_uses"] != 0.0 || m["last_used"] != nil || m["by_day"] == nil {
+	if m := oneObject(t, h.out.String()); m["total_uses"] != 0.0 || m["last_used"] != nil || m["by_day"] == nil || m["usage"] == nil {
 		t.Errorf("%v", m)
+	}
+}
+
+func TestStatsShowUsagePerSlot(t *testing.T) {
+	h := newHarness(t, nil)
+	now := time.Now().UTC()
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339Nano) }
+	var log strings.Builder
+	run := func(id, task, tool string, slots int, started, took time.Duration, usage string) {
+		for _, e := range []string{`"event":"started"`, `"event":"finished","usage":` + usage} {
+			fmt.Fprintf(&log, `{"time":%q,"run_id":%q,"task_type":%q,"tool":%q,"granted_count":%d,%s}`+"\n", at(started), id, task, tool, slots, e)
+			started += took
+		}
+	}
+	run("a", "cpu_heavy", "go test", 2, -time.Minute, 10*time.Second, `{"peak_rss_mb":1000,"cpu_seconds":30,"samples":9}`)
+	run("b", "cpu_heavy", "go test", 1, -time.Minute, 20*time.Second, `{"peak_rss_mb":900,"cpu_seconds":10,"samples":9}`)
+	run("c", "cpu_heavy", "go test", 1, -time.Minute, 10*time.Second, `{"peak_rss_mb":300,"cpu_seconds":10,"samples":9}`)
+	run("d", "mem_heavy", "playwright", 1, -time.Minute, 10*time.Second, `{"peak_rss_mb":2000,"cpu_seconds":5,"samples":9}`)
+	// Not usable: never sampled, too old, or without a start.
+	run("e", "cpu_heavy", "go vet", 1, -time.Minute, time.Millisecond, `{"peak_rss_mb":null,"cpu_seconds":0,"samples":0}`)
+	run("f", "cpu_heavy", "go build", 1, -72*time.Hour, time.Second, `{"peak_rss_mb":5,"cpu_seconds":1,"samples":1}`)
+	fmt.Fprintf(&log, `{"time":%q,"event":"finished","run_id":"g","task_type":"cpu_heavy","tool":"make","granted_count":1,"usage":{"peak_rss_mb":5,"cpu_seconds":1,"samples":1}}`+"\n", at(0))
+	if err := os.WriteFile(filepath.Join(os.Getenv("PACER_HOME"), "runs.jsonl"), []byte(log.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Midnight may lie between now and a minute ago.
+	if code := h.run("stats", "--days", "2", "--json"); code != 0 {
+		t.Fatal(code, h.err)
+	}
+	usage := oneObject(t, h.out.String())["usage"].([]any)
+	want := []map[string]any{
+		{"task_type": "cpu_heavy", "tool": "go test", "runs": 3.0, "median_ram_mb": 500.0, "max_ram_mb": 900.0, "cpu_cores": 1.0},
+		{"task_type": "mem_heavy", "tool": "playwright", "runs": 1.0, "median_ram_mb": 2000.0, "max_ram_mb": 2000.0, "cpu_cores": 0.5},
+	}
+	if len(usage) != len(want) {
+		t.Fatalf("usage %v", usage)
+	}
+	for i, w := range want {
+		if got := usage[i].(map[string]any); !maps.Equal(got, w) {
+			t.Errorf("got %v, want %v", got, w)
+		}
+	}
+	h.run("stats", "--days", "2")
+	for _, s := range []string{"measured per slot", "go test", "500 MB", "900 MB", "Docker"} {
+		if !strings.Contains(h.out.String(), s) {
+			t.Errorf("text lacks %q:\n%s", s, h.out)
+		}
 	}
 }
 

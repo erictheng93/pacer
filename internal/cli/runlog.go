@@ -12,6 +12,7 @@ import (
 
 type runLog struct {
 	client client
+	task   string
 	done   chan error
 }
 
@@ -20,7 +21,7 @@ type runLog struct {
 func (l *runLog) observe(cmd *exec.Cmd, tool string, slots int) func() {
 	var id [16]byte
 	rand.Read(id[:])
-	start := protocol.RunEvent{Time: time.Now().UTC(), Event: "started", RunID: hex.EncodeToString(id[:]), Tool: tool, GrantedCount: slots}
+	start := protocol.RunEvent{Time: time.Now().UTC(), Event: "started", RunID: hex.EncodeToString(id[:]), TaskType: l.task, Tool: tool, GrantedCount: slots}
 	finish := measure.Watch(cmd.Process.Pid)
 	end := make(chan protocol.RunEvent, 1)
 	l.done = make(chan error, 1)

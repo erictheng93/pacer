@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,6 +70,22 @@ type dayStats struct {
 	GaveUp  int    `json:"gave_up"`
 }
 
+// usageStats is what the runs of a tool used per slot, in the units of a
+// profile in the configuration.
+type usageStats struct {
+	TaskType    string  `json:"task_type"`
+	Tool        string  `json:"tool"`
+	Runs        int     `json:"runs"`
+	MedianRAMMB float64 `json:"median_ram_mb"` // of the peak of each run
+	MaxRAMMB    float64 `json:"max_ram_mb"`
+	CPUCores    float64 `json:"cpu_cores"` // average
+}
+
+type runUsage struct {
+	ram                     []float64
+	cpuSeconds, slotSeconds float64
+}
+
 // stats counts granted leases as uses. Only the first three fields cover all
 // time; the others cover the last Days calendar days, today included.
 type stats struct {
@@ -92,6 +109,7 @@ type stats struct {
 	ByDay              []dayStats     `json:"by_day"`              // days with events only
 	ByTask             map[string]int `json:"by_task"`
 	ByOwner            map[string]int `json:"by_owner"`
+	Usage              []usageStats   `json:"usage"`
 	Hook               hookStats      `json:"hook"`
 	UnreadableLines    int            `json:"unreadable_lines"`
 }
@@ -176,7 +194,7 @@ func eachLine[T any](path string, f func(T)) (unreadable int, err error) {
 }
 
 func readStats(dir string, days int, now time.Time) (stats, error) {
-	s := stats{Days: days, ByDay: []dayStats{}, ByTask: map[string]int{}, ByOwner: map[string]int{},
+	s := stats{Days: days, ByDay: []dayStats{}, Usage: []usageStats{}, ByTask: map[string]int{}, ByOwner: map[string]int{},
 		Hook: hookStats{ByProject: map[string]*hookCounts{}, BlockedByRule: map[string]int{}}}
 	y, m, d := now.Date()
 	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, now.Location())
@@ -207,10 +225,30 @@ func readStats(dir string, days int, now time.Time) (stats, error) {
 	if err != nil {
 		return s, err
 	}
+	started := map[string]time.Time{}
+	usage := map[[2]string]*runUsage{}
 	badRuns, err := eachLine(filepath.Join(dir, daemon.RunsFile), func(e protocol.RunEvent) {
-		if e.Event == "started" && !e.Time.Before(from) {
-			s.RunsStarted++
+		if e.Time.Before(from) {
+			return
 		}
+		if e.Event == "started" {
+			s.RunsStarted++
+			started[e.RunID] = e.Time
+			return
+		}
+		start, ok := started[e.RunID]
+		seconds := e.Time.Sub(start).Seconds()
+		if !ok || seconds <= 0 || e.GrantedCount < 1 || e.Usage == nil || e.Usage.PeakRSSMB == nil {
+			return
+		}
+		key := [2]string{e.TaskType, e.Tool}
+		if usage[key] == nil {
+			usage[key] = &runUsage{}
+		}
+		u, slots := usage[key], float64(e.GrantedCount)
+		u.ram = append(u.ram, *e.Usage.PeakRSSMB/slots)
+		u.cpuSeconds += e.Usage.CPUSeconds
+		u.slotSeconds += seconds * slots
 	})
 	if err != nil {
 		return s, err
@@ -221,6 +259,14 @@ func readStats(dir string, days int, now time.Time) (stats, error) {
 		s.ByDay = append(s.ByDay, *byDay[date])
 	}
 	round := func(x float64) float64 { return math.Round(x*100) / 100 }
+	for key, u := range usage {
+		slices.Sort(u.ram)
+		s.Usage = append(s.Usage, usageStats{TaskType: key[0], Tool: key[1], Runs: len(u.ram),
+			MedianRAMMB: math.Round(u.ram[len(u.ram)/2]), MaxRAMMB: math.Round(u.ram[len(u.ram)-1]), CPUCores: round(u.cpuSeconds / u.slotSeconds)})
+	}
+	slices.SortFunc(s.Usage, func(x, y usageStats) int {
+		return cmp.Or(strings.Compare(x.TaskType, y.TaskType), strings.Compare(x.Tool, y.Tool))
+	})
 	if s.Waited > 0 {
 		s.AverageWaitSeconds = round(s.AverageWaitSeconds / float64(s.Waited))
 	}
@@ -264,7 +310,21 @@ func (a *app) printStats(s stats) {
 	}
 	a.printUses(s)
 	a.printf("pacer run, last %d days: %d recorded command starts (each lease grant counts as a use)\n", s.Days, s.RunsStarted)
+	a.printUsage(s.Usage)
 	a.printHook(s.Hook, s.Days)
+}
+
+func (a *app) printUsage(usage []usageStats) {
+	if len(usage) == 0 {
+		return
+	}
+	a.printf("\nmeasured per slot (without work in Docker, WSL or a Gradle daemon):\n")
+	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "TASK\tTOOL\tRUNS\tPEAK RAM, MEDIAN\tHIGHEST\tCPU CORES")
+	for _, u := range usage {
+		fmt.Fprintf(w, "%s\t%s\t%d\t%.0f MB\t%.0f MB\t%.2f\n", u.TaskType, u.Tool, u.Runs, u.MedianRAMMB, u.MaxRAMMB, u.CPUCores)
+	}
+	w.Flush()
 }
 
 func (a *app) printHook(h hookStats, days int) {
