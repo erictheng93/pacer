@@ -7,7 +7,7 @@
 
 **Windows / macOS / Linux** · **單一執行檔** · **MCP + CLI + Hook** · **常駐記憶體目標低於 30 MB**
 
-> **開發狀態：早期版本。** 內建的任務成本只有 `cpu_heavy` 以 Go 專案校準過、`agent_spawn` 以閒置的 Claude Code 子代理量過，其餘仍是估計值。
+> **開發狀態：早期版本。** 內建的任務成本只有 `cpu_heavy` 以 Go 專案、`io_heavy` 以套件安裝校準過，`agent_spawn` 以閒置的 Claude Code 子代理量過，其餘仍是估計值。
 
 ---
 

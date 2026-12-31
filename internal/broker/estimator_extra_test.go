@@ -59,6 +59,15 @@ func TestEstimateCapCountsOnlyItsOwnType(t *testing.T) {
 	wantEstimate(t, estimateSlots(cfg, m, nil, "single", t0), 1, 1, "profile_cap")
 }
 
+// A default that costs more than a small computer has could never be granted.
+func TestDefaultProfilesFitASmallComputer(t *testing.T) {
+	for name, p := range config.Default().Profiles {
+		if emptyMachineSlots(config.Default(), healthy(2, 4096, 0, 4096), p) < 1 {
+			t.Errorf("%s does not fit 2 cores and 4 GB", name)
+		}
+	}
+}
+
 func TestEstimateDiskAtReserveIsEnough(t *testing.T) {
 	m := healthy(10, 16384, 0, 16384)
 	m.diskFreeMB = 4096
@@ -89,13 +98,13 @@ func TestEstimateCapacityBoundary(t *testing.T) {
 	}
 }
 
-// Several idle leases of fractional cost: 6×0.5 + 6×0.5 + 1 = 7 of 8 cores.
+// Several idle leases of fractional cost: 2×1.5 + 6×0.5 + 1 = 7 of 8 cores.
 func TestEstimateLedgerSumsMixedLeases(t *testing.T) {
-	leases := held("io_heavy", 6, time.Minute)
+	leases := held("io_heavy", 2, time.Minute)
 	leases = append(leases, held("agent_spawn", 6, time.Minute)...)
 	leases = append(leases, held("cpu_heavy", 1, time.Minute)...)
 	e := estimateSlots(config.Default(), healthy(10, 65536, 0, 65536), leases, "cpu_heavy", t0)
-	if !near(e.cpuFree, 1) || !near(e.ramFree, 65536-1024-6*512-6*256-512) {
+	if !near(e.cpuFree, 1) || !near(e.ramFree, 65536-1024-2*1024-6*256-512) {
 		t.Errorf("%+v", e)
 	}
 	wantEstimate(t, e, 1, 1, "cpu")

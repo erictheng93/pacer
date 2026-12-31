@@ -187,7 +187,7 @@ func TestThrottledRequestDoesNotBindItsKey(t *testing.T) {
 func TestStrictRequestAtExactCapacity(t *testing.T) {
 	cfg := config.Default()
 	cfg.Profiles["single"] = config.Profile{CPUCores: 1, RAMMB: 1, MaxConcurrency: 1}
-	for task, most := range map[string]int{"cpu_heavy": 4, "io_heavy": 6, "single": 1} {
+	for task, most := range map[string]int{"cpu_heavy": 4, "agent_spawn": 6, "single": 1} {
 		c := newClock(cfg, fiveCores)
 		r := protocol.AcquireRequest{TaskType: task, RequestedCount: most + 1, Owner: "x", AllowPartial: p(false)}
 		_, err := c.Acquire(r)

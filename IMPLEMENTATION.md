@@ -146,12 +146,12 @@ type MetricsProvider interface {
 |---|---:|---:|---:|---|
 | `cpu_heavy` | 1.0 核 | 512 MB | 無 | 編譯、打包、密集運算 |
 | `mem_heavy` | 1.0 核 | 3072 MB | 4 | 瀏覽器自動化、JVM／Node 記憶體密集測試 |
-| `io_heavy` | 0.5 核 | 512 MB | 6 | 套件安裝、檔案掃描、大量 Git／磁碟讀寫 |
+| `io_heavy` | 1.5 核 | 1024 MB | 6 | 套件安裝、檔案掃描、大量 Git／磁碟讀寫 |
 | `agent_spawn` | 0.5 核 | 256 MB | 6 | 啟動子代理本身 |
 
 `max_concurrency` 是該類型**所有有效租約的合計上限**，不是單次申請的上限；`0` 代表無上限。
 
-> `cpu_heavy` 已用一個 Go 專案校準，`agent_spawn` 只量過閒置的子代理；**`mem_heavy` 與 `io_heavy` 仍是尚未校準的起始值**。TypeScript、Rust、C++ 等編譯可能更吃記憶體，請實測後在設定檔調高，或改用 `mem_heavy`。
+> `cpu_heavy` 已用一個 Go 專案校準，`io_heavy` 已用套件安裝校準，`agent_spawn` 只量過閒置的子代理；**`mem_heavy` 仍是尚未校準的起始值**。TypeScript、Rust、C++ 等編譯可能更吃記憶體，請實測後在設定檔調高，或改用 `mem_heavy`。
 
 **`cpu_heavy` 的量測**（pacer 自身，Go 1.26，24 邏輯核心，每種設定各量一次；`N` 為 `go -p N`）。Windows 為整棵行程樹的已認可記憶體峰值，Linux 為容器的匿名記憶體峰值：
 
@@ -166,6 +166,21 @@ type MetricsProvider interface {
 | | 8 | 515 MB | 2.69 |
 
 單一 worker 的峰值為 425–524 MB，之後每增加一個 worker 的增量小得多，因此多個名額時，每名額 512 MB 偏保守。CPU 成本維持 1.0 核，以涵蓋瞬間高峰。
+
+**`io_heavy` 的量測**（Windows，24 邏輯核心）：依鎖定檔安裝同一組相依套件（Node 約 800–900 個，Composer 約 160 個），不執行安裝腳本，每種情況各 3 次，表中為中位數。記憶體是整棵行程樹的 RSS 峰值，與上表的已認可記憶體不同；量測時可用記憶體只有約 2–5 GB，數值可能偏低。
+
+| 工具 | 快取 | 記憶體峰值 | 平均使用核心 |
+|---|---|---:|---:|
+| npm 12.2 | 無 | 449 MB | 2.28 |
+| | 有 | 1034 MB | 1.95 |
+| pnpm 10.26 | 無 | 1370 MB | 4.67 |
+| | 有 | 679 MB | 2.21 |
+| Bun 1.4 | 無 | 219 MB | 0.58 |
+| | 有 | 23 MB | 0.24 |
+| Composer 2.11 | 無 | 225 MB | 0.56 |
+| | 有 | 213 MB | 0.79 |
+
+一個名額代表一次安裝。1024 MB 約可涵蓋 npm 與有快取的 pnpm，pnpm 重新下載時會超過。CPU 取接近平均值的 1.5 核；設為 2 核時，雙核電腦扣除保留量後永遠無法核發。磁碟讀寫量未量測，因此 6 個名額的上限仍是估計值，檔案掃描與 Git 操作也尚未量測。
 
 **`agent_spawn` 的量測**（Claude Code 2.1.358，Windows，量一次）：同時執行 3 個只等待的子代理時，主行程的已認可記憶體維持在 328–343 MB，沒有可辨識的增加，因為子代理在同一個行程內執行。256 MB 是為對話內容變長與其執行的小型命令保留的餘裕，並非量測值。
 
@@ -641,8 +656,8 @@ Go 的 `flag.ExitOnError` 與 panic 都使用代碼 2，因此代碼 2 **不得*
       "description": "大型瀏覽器自動化、JVM/Node 記憶體密集測試"
     },
     "io_heavy": {
-      "cpu_cores": 0.5,
-      "ram_mb": 512,
+      "cpu_cores": 1.5,
+      "ram_mb": 1024,
       "max_concurrency": 6,
       "description": "套件安裝、檔案掃描、大量 Git/磁碟讀寫"
     },
@@ -699,4 +714,4 @@ CI 在 Windows、macOS 與 Linux 執行 `go test ./...`；發行流程會先執�
 | M4 MCP 與範本 | 四個 Tool、`docs/agents/` | MCP 測試；A2、A9 |
 | M5 發行 | 六平台建置、CI、Profile 校準、實機量測 | A1、A10 |
 
-每個里程碑的測試（含 `-race`）通過後，才進入下一個。M1 至 M4 已完成；M5 尚缺 Linux 的實機量測，以及 `mem_heavy` 與 `io_heavy` 的校準。驗收進度見 [PRD.md](./PRD.md#驗收進度)。
+每個里程碑的測試（含 `-race`）通過後，才進入下一個。M1 至 M4 已完成；M5 尚缺 Linux 的實機量測，以及 `mem_heavy` 的校準。驗收進度見 [PRD.md](./PRD.md#驗收進度)。

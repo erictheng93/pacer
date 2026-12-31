@@ -66,6 +66,7 @@ func TestInspectCommand(t *testing.T) {
 		{"go test --help", "", ""},
 		{"npx playwright install", "", ""},
 		{"npm run dev", "", ""},
+		{"npm ci && composer install", "", ""},
 		{"make clean", "", ""},
 		{"", "", ""},
 		{`echo "unterminated`, "", ""},
