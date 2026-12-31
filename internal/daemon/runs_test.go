@@ -15,7 +15,7 @@ func TestRunLogAcceptsOnlyStructuredEvents(t *testing.T) {
 	t.Parallel()
 	r := serve(t, "")
 	c := NewClient(r.dir, "test")
-	e := protocol.RunEvent{Time: time.Now().UTC(), RunID: strings.Repeat("a", 32), Event: "started", Tool: "go test", GrantedCount: 1}
+	e := protocol.RunEvent{Time: time.Now().UTC(), RunID: strings.Repeat("a", 32), Event: "started", TaskType: "cpu_heavy", Tool: "go test", GrantedCount: 1}
 	body, err := json.Marshal(e)
 	if err != nil {
 		t.Fatal(err)
@@ -23,6 +23,7 @@ func TestRunLogAcceptsOnlyStructuredEvents(t *testing.T) {
 	for _, invalid := range []string{
 		"{}", strings.Replace(string(body), "go test", "go test ./...", 1),
 		strings.Replace(string(body), "started", "finished", 1),
+		strings.Replace(string(body), "cpu_heavy", "unknown", 1),
 		strings.Replace(string(body), "{", `{"argv":[] ,`, 1),
 	} {
 		if code, _ := r.do(t, "POST", "/v1/runs", invalid); code != 400 {

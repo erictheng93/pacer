@@ -247,7 +247,9 @@ pacer stats --days 7
 
 Adoption excludes blocks and false positives. The hook counts `PACED` before permission checks. The `uses` count covers all lease grants including manual ones. Development builds show `recorded command starts` (JSON `runs_started`) for managed commands that started, even if they later failed. Nested commands sharing a lease are counted once. The populations differ, so subtracting these counts cannot tell you how many attempts were denied.
 
-Development builds record the tool category, granted slots and process tree measurements in `~/.pacer/runs.jsonl`. Older records cannot establish starts. Peak memory uses the sum of resident sizes sampled every 250 ms and may count shared pages twice. Sampling can miss short-lived processes and excludes work in external Docker or Gradle daemons. Measurements leave settings unchanged.
+Development builds record the task type, tool category, granted slots and process tree measurements in `~/.pacer/runs.jsonl`. Older records cannot establish starts. Peak memory uses the sum of resident sizes sampled every 250 ms and may count shared pages twice. Sampling can miss short-lived processes and excludes work in external Docker or Gradle daemons. Measurements leave settings unchanged.
+
+Once there are measurements, `measured per slot` lists the usage of one slot by task type and tool, in the units of `ram_mb` and `cpu_cores` under `profiles` in `config.json`. If `HIGHEST` is often above the `ram_mb` of that type, first check that the workers do not exceed the slots, then consider a higher setting or `--count`. Do not adjust on a handful of runs.
 
 To review blocked commands, install Python, download [scripts/adoption.py](../scripts/adoption.py) and run this in the directory containing the script.
 

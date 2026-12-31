@@ -136,7 +136,7 @@ func (a *app) run(args []string) int {
 
 	stop, stopped := make(chan struct{}), make(chan string)
 	go func() { stopped <- a.keepAlive(c, request, *lease, stop) }()
-	log := &runLog{client: c}
+	log := &runLog{client: c, task: *task}
 	defer log.flush(a) // wait for the log only after returning the slots
 	// Deferred so that the lease is released however the command ends.
 	defer func() {

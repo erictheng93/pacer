@@ -359,9 +359,10 @@ Daemon 將每個事件以一行 JSON 附加到 `history.jsonl`，檔案權限 `0
 
 `pacer run` 取得實際名額、替換 `__SLOTS__` 後才檢查參數。已知工具的 worker 數超過名額，或工具可能自行平行執行且無法從參數確認上限時，向 stderr 提出警告。套件腳本只提示檢查底層工具。檢查不改寫參數、不阻擋執行。
 
-Daemon 將受管命令的事件附加至 `runs.jsonl`（0600）。每筆包含 UTC `time`、隨機 `run_id`、已知的 `tool` 類別（其餘為 `other`）及 `granted_count`。不儲存命令列、路徑、PID 或租約 ID。
+Daemon 將受管命令的事件附加至 `runs.jsonl`（0600）。每筆包含 UTC `time`、隨機 `run_id`、`task_type`、已知的 `tool` 類別（其餘為 `other`）及 `granted_count`。不儲存命令列、路徑、PID 或租約 ID。
 
 - `started` 在子行程啟動成功後送出。`stats --json` 的 `runs_started` 只計入區間內這類事件。續租、重新申請或沿用外層租約不增加次數。
+- `stats --json` 的 `usage` 依 `task_type` 與 `tool` 彙整區間內完成的執行：`runs`、`median_ram_mb` 與 `max_ram_mb`（各次峰值除以名額），以及 `cpu_cores`（總 CPU 秒數除以「名額 × 執行時間」的總和）。缺少開始事件或記憶體樣本的執行不計入。
 - `finished` 在命令結束時送出。`usage` 包含 `samples`、`peak_rss_mb`（MiB，沒有樣本時為 null）和 `cpu_seconds`（使用者與核心時間合計）。每 250 毫秒取樣一次，先加總當下行程樹 RSS，再取峰值。CPU 依 PID 和建立時間辨識行程，累加各行程的最高讀值。Windows 以結束時的 CPU 時間取代根行程讀值，Unix 取等待回傳值與取樣總和的較大者以避免重算。
 - 短命行程、共用記憶體、外部服務與讀取失敗均會影響估計。命令異常中斷可能缺少結束事件。紀錄失敗只警告，不重送，不改變 Exit Code。量測不參與核發。
 

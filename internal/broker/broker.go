@@ -151,7 +151,8 @@ func invalid(format string, a ...any) error {
 	return &protocol.Error{Code: protocol.CodeInvalidArgument, Message: fmt.Sprintf(format, a...)}
 }
 
-func (b *Broker) checkTaskType(t string) error {
+// CheckTaskType returns an error if no profile has this name.
+func (b *Broker) CheckTaskType(t string) error {
 	if _, ok := b.cfg.Profiles[t]; !ok {
 		return invalid("unknown task_type %q, want one of: %s", t, strings.Join(b.cfg.ProfileNames(), ", "))
 	}
@@ -167,7 +168,7 @@ func (b *Broker) checkTTL(ttl int) error {
 
 // Budget reports what could be granted now. It reserves nothing.
 func (b *Broker) Budget(taskType string) (protocol.Budget, error) {
-	if err := b.checkTaskType(taskType); err != nil {
+	if err := b.CheckTaskType(taskType); err != nil {
 		return protocol.Budget{}, err
 	}
 	b.mu.Lock()
@@ -224,7 +225,7 @@ func (b *Broker) Acquire(r protocol.AcquireRequest) (protocol.AcquireResponse, e
 	if r.AllowPartial != nil {
 		want.allowPartial = *r.AllowPartial
 	}
-	if err := b.checkTaskType(want.taskType); err != nil {
+	if err := b.CheckTaskType(want.taskType); err != nil {
 		return none, err
 	}
 	if err := b.checkTTL(want.ttl); err != nil {

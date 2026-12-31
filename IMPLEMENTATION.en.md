@@ -360,9 +360,10 @@ The daemon appends one JSON object per line to `history.jsonl` with mode `0600`.
 
 After replacing `__SLOTS__`, `pacer run` checks known worker flags against the actual grant. Warn on stderr if a limit exceeds the grant or a parallel tool lacks a verifiable limit. For package scripts, ask the caller to check the underlying tool. Leave execution and arguments unchanged.
 
-The daemon appends events to `runs.jsonl` (0600). Each includes UTC `time`, a random `run_id`, a recognized `tool` category or `other`, and `granted_count`. Omit command lines, paths, PIDs and lease IDs.
+The daemon appends events to `runs.jsonl` (0600). Each includes UTC `time`, a random `run_id`, `task_type`, a recognized `tool` category or `other`, and `granted_count`. Omit command lines, paths, PIDs and lease IDs.
 
 - Send `started` only after the child starts. The `runs_started` field of `stats --json` counts these events within the selected days. Renewals, reacquisitions and nested commands sharing the outer lease do not add starts.
+- The `usage` field of `stats --json` groups the runs that finished within the selected days by `task_type` and `tool`: `runs`, `median_ram_mb` and `max_ram_mb` (each run's peak divided by its slots) and `cpu_cores` (total CPU seconds divided by the sum of slots times run time). Runs without a start or a memory sample are left out.
 - Send `finished` on exit. Its `usage` contains `samples`, `peak_rss_mb` (MiB or null without samples) and `cpu_seconds` (user plus system). Every 250 ms sum the resident sizes across the process tree and retain the highest sum. For CPU, sum the highest readings per PID and creation time. On Windows replace the root reading with its final CPU time. On Unix use the larger of the sampled sum and wait accounting to avoid double counting.
 - Short-lived processes, shared memory, external services and read failures affect accuracy. Abrupt shutdown can leave a start without a finish. Log failures warn without retries or changes to exit codes. Measurements have no effect on grants.
 

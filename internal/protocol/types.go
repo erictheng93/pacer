@@ -199,6 +199,7 @@ type RunEvent struct {
 	Time         time.Time `json:"time"`
 	Event        string    `json:"event"`
 	RunID        string    `json:"run_id"`
+	TaskType     string    `json:"task_type"`
 	Tool         string    `json:"tool"`
 	GrantedCount int       `json:"granted_count"`
 	Usage        *RunUsage `json:"usage,omitempty"`

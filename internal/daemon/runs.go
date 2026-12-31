@@ -50,5 +50,8 @@ func (s *server) recordRun(r *http.Request) (int, any) {
 	if !valid || e.Time.IsZero() || e.GrantedCount < 1 || !runIDPattern.MatchString(e.RunID) || !toolPattern.MatchString(e.Tool) {
 		return fail(http.StatusBadRequest, protocol.CodeInvalidArgument, "invalid run event")
 	}
+	if err := s.broker.CheckTaskType(e.TaskType); err != nil {
+		return result(nil, err)
+	}
 	return result(struct{}{}, AppendLine(filepath.Join(s.dir, RunsFile), e))
 }
